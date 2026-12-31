@@ -40,8 +40,8 @@ android {
         minSdk play ? 23 : 16
         // 28 a propósito: mantiene el comportamiento probado en pantallas viejas y nuevas (Play exige 36).
         targetSdk play ? 36 : 28
-        versionCode 103
-        versionName '2.61.2-koup-gt'
+        versionCode 104
+        versionName '2.61.3-koup-gt'
         manifestPlaceholders = [appLabel: 'StradaOS Koup GT']
     }
 

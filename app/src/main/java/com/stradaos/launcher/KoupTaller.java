@@ -43,6 +43,7 @@ final class KoupTaller {
         void openGemini();
         void openYouTube();
         void openCarPlayBoosted();
+        void openTidalBoosted();
     }
 
     // ── Datos oficiales del manual Kia Cerato Koup 2015 (2.0 MPI 6MT) ──
@@ -477,6 +478,59 @@ final class KoupTaller {
         atips.setPadding(0, px(8, s), 0, 0);
         aaCard.addView(atips);
         out.addView(aaCard, cardLp(s));
+
+        // 3) Protector Anti-Corte para Tidal y Música (evita silencios a los 5 minutos / 2-3 canciones)
+        LinearLayout tiCard = cardBox(ctx, s, 0xFF34D399);
+        tiCard.addView(tv(ctx, s, "ANTI-CORTE TIDAL Y MÚSICA (SIN SILENCIOS A LOS 5 MIN)", 12, 0xFF34D399, true));
+        TextView tdesc = tv(ctx, s, "Mantiene el Wi-Fi en alto rendimiento y CPU activa mientras suena Tidal, libera RAM del mapa automáticamente para que Android no cierre Tidal en segundo plano y reanuda la música si se corta sola.", 12.5f, Main.SOFT, false);
+        tdesc.setSingleLine(false);
+        tdesc.setPadding(0, px(4, s), 0, px(10, s));
+        tiCard.addView(tdesc);
+
+        LinearLayout tBtns = new LinearLayout(ctx);
+        final boolean agOn = AudioGuard.isEnabled(ctx);
+        final TextView bAg = pillBtn(ctx, s, agOn ? "Anti-Corte: ON" : "Anti-Corte: OFF", agOn ? 0xFF1F9D68 : Main.BTN, agOn ? Color.WHITE : Main.TEXT);
+        bAg.setOnClickListener(new View.OnClickListener() {
+            public void onClick(View v) {
+                boolean next = !AudioGuard.isEnabled(ctx);
+                AudioGuard.setEnabled(ctx, next);
+                bAg.setText(next ? "Anti-Corte: ON" : "Anti-Corte: OFF");
+                bAg.setBackground(round(next ? 0xFF1F9D68 : Main.BTN, 10, s, 0));
+                bAg.setTextColor(next ? Color.WHITE : Main.TEXT);
+            }
+        });
+        tBtns.addView(bAg, new LinearLayout.LayoutParams(-2, px(38, s)));
+
+        TextView bTidal = pillBtn(ctx, s, "Abrir Tidal (Boost)", 0xFF2563EB, Color.WHITE);
+        bTidal.setOnClickListener(new View.OnClickListener() {
+            public void onClick(View v) {
+                if (ref[0] != null) try { ref[0].dismiss(); } catch (Throwable ignored) { }
+                if (host != null) host.openTidalBoosted();
+            }
+        });
+        LinearLayout.LayoutParams tlp2 = new LinearLayout.LayoutParams(-2, px(38, s));
+        tlp2.leftMargin = px(8, s);
+        tBtns.addView(bTidal, tlp2);
+
+        TextView bBat = pillBtn(ctx, s, "Sin ahorro batería", Main.BTN, Main.TEXT);
+        bBat.setOnClickListener(new View.OnClickListener() {
+            public void onClick(View v) {
+                if (ref[0] != null) try { ref[0].dismiss(); } catch (Throwable ignored) { }
+                AudioGuard.openTidalBatterySettings(ctx);
+            }
+        });
+        LinearLayout.LayoutParams blp2 = new LinearLayout.LayoutParams(-2, px(38, s));
+        blp2.leftMargin = px(8, s);
+        tBtns.addView(bBat, blp2);
+        tiCard.addView(tBtns);
+
+        TextView ttips = tv(ctx, s, "2 ajustes rápidos dentro de Tidal para 0 cortes en auto:\n"
+            + "1) En Tidal → Ajustes → Calidad de audio → Wi-Fi: cambia de «Máxima (FLAC 24-bit)» a «Alta (320 kbps)» (usa 70 % menos RAM y datos; se escucha igual en parlantes del auto y no se corta al 3er tema).\n"
+            + "2) En tu radio: Ajustes → Aplicaciones → Tidal → Batería → «Sin restricciones» (o toca el botón «Sin ahorro batería» arriba).", 11.5f, Main.MUTED, false);
+        ttips.setSingleLine(false);
+        ttips.setPadding(0, px(8, s), 0, 0);
+        tiCard.addView(ttips);
+        out.addView(tiCard, cardLp(s));
     }
 
     private static boolean matches(String q, String[] fields) {

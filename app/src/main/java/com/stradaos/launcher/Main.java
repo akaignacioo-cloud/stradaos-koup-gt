@@ -210,6 +210,7 @@ public class Main extends Activity {
         getWindow().setBackgroundDrawable(new ColorDrawable(BG));
         prefs = getSharedPreferences("launcher", MODE_PRIVATE);
         PerfOpt.init(this, prefs);
+        AudioGuard.start(this);
         KoupPreset.initIfNeeded(this, prefs);
         I18n.init(this, prefs);
         Mirage.init(this, prefs);
@@ -504,6 +505,7 @@ public class Main extends Activity {
 
     @Override
     protected void onDestroy() {
+        AudioGuard.stop();
         if (winSeen != null) winSeen.stop();
         try { stopGps(); } catch (Throwable ignored) { }   // 2.47.2: onPause ya no lo apaga al instante
         if (Canal.PLAY) Pay.end();
@@ -5509,6 +5511,14 @@ public class Main extends Activity {
         }
     }
 
+    private void openTidalBoosted() {
+        AudioGuard.armForMusicLaunch(this);
+        iconCache.clear();
+        if (launchPkg(AudioGuard.PKG_TIDAL)) return;
+        toast("Tidal no está instalado en esta pantalla · Abriendo tu app de música");
+        openMusicApp();
+    }
+
     private void openKoupTaller() {
         KoupTaller.show(this, uiS > 0 ? uiS : s, dlg(), new KoupTaller.Host() {
             public void openObdPanel() { openVehiclePanel(); }
@@ -5520,6 +5530,7 @@ public class Main extends Activity {
             public void openGemini() { Main.this.openGemini(); }
             public void openYouTube() { Main.this.openYouTube(); }
             public void openCarPlayBoosted() { openCarPlay(); }
+            public void openTidalBoosted() { Main.this.openTidalBoosted(); }
         });
     }
 
@@ -15359,9 +15370,9 @@ public class Main extends Activity {
 
     // ── apps preferidas ──
 
-    static final String[] MUSIC_PKGS = {"com.spotify.music", "in.krosbits.musicolet", "com.google.android.apps.youtube.music",
+    static final String[] MUSIC_PKGS = {"com.aspiro.tidal", "com.spotify.music", "in.krosbits.musicolet", "com.google.android.apps.youtube.music",
         "com.maxrave.simpmusic", "com.maxmpz.audioplayer", "org.videolan.vlc", "deezer.android.app", "com.amazon.mp3",
-        "com.apple.android.music", "com.soundcloud.android", "com.google.android.youtube", "com.aspiro.tidal", "com.zionhuang.music",
+        "com.apple.android.music", "com.soundcloud.android", "com.google.android.youtube", "com.zionhuang.music",
         "it.vfsfitvnm.vimusic", "app.vitune.android", "com.kapp.youtube.final"};
     static final String[] NAV_PKGS = {"com.waze", "com.google.android.apps.maps", "com.google.android.apps.mapslite", "com.sygic.aura",
         "net.osmand", "net.osmand.plus", "app.organicmaps", "com.mapswithme.maps.pro", "com.here.app.maps", "ru.yandex.yandexnavi",
@@ -15414,6 +15425,7 @@ public class Main extends Activity {
     }
 
     private void openMusicApp() {
+        AudioGuard.armForMusicLaunch(this);
         if (notifHint && wantsNotifAccess()) { askNotifAccess(); return; }
         if (launchSaved("music_app")) return;
         if (SDK >= 21 && mediaWatcher != null && MediaWatcher.holds() && launchPkg(MediaWatcher.fixed)) return;   // 2.60
@@ -16638,6 +16650,7 @@ public class Main extends Activity {
         return new View.OnClickListener() {
             public void onClick(View v) {
                 int which = code == KeyEvent.KEYCODE_MEDIA_NEXT ? 1 : code == KeyEvent.KEYCODE_MEDIA_PREVIOUS ? -1 : 0;
+                if (which == 0) AudioGuard.notifyUserMediaToggle();
                 boolean done = false;
                 boolean fixed = SDK >= 21 && mediaWatcher != null && MediaWatcher.holds();   // 2.60: los botones van a la app elegida
 
@@ -20887,6 +20900,10 @@ public class Main extends Activity {
         LinearLayout ma = section(body, "App de música");
         row(ma, "App de música preferida", "Se abre al tocar el reproductor del inicio", autoLabel("music_app", MUSIC_PKGS, "Toca para elegir"),
             new Runnable() { public void run() { pickFor("music_app", "Música"); } });
+        toggle(ma, "Anti-corte de música (Tidal / Spotify)", "Mantiene Wi-Fi activo, protege RAM y reanuda si se corta sola tras 5 min", AudioGuard.isEnabled(this),
+            new IntCb() { public void on(int i) { AudioGuard.setEnabled(Main.this, i == 1); showSettings(settingsCat); } });
+        row(ma, "Evitar que Android cierre Tidal", "Abre Batería de Tidal para dejarla en «Sin restricciones»", "Configurar",
+            new Runnable() { public void run() { AudioGuard.openTidalBatterySettings(Main.this); } });
         LinearLayout c = section(body, "Pista en reproducción");
         // Play pide que la accesibilidad sea solo para personas con discapacidad: en esa versión no va (manifiesto de Play)
         if (!Canal.PLAY) row(c, "Carátula de Android Auto", "Lee la notificación de Open Headunit (accesibilidad)", NotifArt.running ? "Activada" : "Desactivada",
