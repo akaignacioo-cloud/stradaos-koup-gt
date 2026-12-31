@@ -4896,6 +4896,7 @@ public class Main extends Activity {
         {"carplay", "CarPlay", "phone_iphone"}, {"web", "Navegador web", "public"}, {"files", "Archivos", "folder"},
         {"nav_home", "Ir a Casa", "location_on"}, {"nav_work", "Ir a Trabajo", "directions_car"},
         {"obd", "Vehículo (OBD-II)", "car_repair"}, {"koup_taller", "Taller Koup", "build"},
+        {"gemini", "Gemini Voz", "star"}, {"youtube", "YouTube", "play_arrow"},
         {"cam_mercedes", "Cámara Mercedes", "photo_camera"}, {"cam_overlay", "Guías Mercedes", "directions_car"}, {"phone", "Celular", "phone_android"},
         {"settings", "Ajustes", "settings"}, {"strada", "Ajustes de StradaOS", "settings"}, {"apps", "Apps", "apps"},
     };
@@ -5456,6 +5457,38 @@ public class Main extends Activity {
     private float kgLeftW, kgMidX, kgMidY, kgMidW, kgMidH, kgRightX, kgRightW, kgWxY, kgWxH, kgMusY, kgMusH, kgObdY, kgObdH;
     private TextView koupObdTitle, koupObd1, koupObd2, koupObd3, koupObdL1, koupObdL2, koupObdL3;
 
+    private void openGemini() {
+        try {
+            startActivity(new Intent(this, GeminiCopilot.class));
+        } catch (Throwable e) {
+            GeminiCopilot.openOfficialGeminiApp(this, true);
+        }
+    }
+
+    private void openYouTube() {
+        PerfOpt.boostForAndroidAuto(this);
+        iconCache.clear();
+        if (launchSaved("youtube")) return;
+        String[] ytPkgs = {
+            "com.google.android.youtube",
+            "com.teamsmart.videomanager.tv",
+            "com.liskovsoft.smarttubetv.beta",
+            "org.schabi.newpipe",
+            "com.google.android.youtube.tv"
+        };
+        for (String p : ytPkgs) {
+            if (launchPkg(p)) return;
+        }
+        try {
+            Intent i = new Intent(Intent.ACTION_VIEW, Uri.parse("https://m.youtube.com"));
+            i.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
+            startActivity(i);
+            toast("Abriendo YouTube en el navegador (mantén presionado para elegir otra app)");
+        } catch (Throwable e) {
+            pickFor("youtube", "YouTube / Video");
+        }
+    }
+
     private void openMercedesCam() {
         try {
             startActivity(new Intent(this, MercedesCam.class));
@@ -5484,7 +5517,31 @@ public class Main extends Activity {
             public void openMercedesCam() { Main.this.openMercedesCam(); }
             public void openFactoryCamWithGuides() { Main.this.openFactoryCamWithGuides(); }
             public void openAndroidAutoBoosted() { openAndroidAuto(); }
+            public void openGemini() { Main.this.openGemini(); }
+            public void openYouTube() { Main.this.openYouTube(); }
+            public void openCarPlayBoosted() { openCarPlay(); }
         });
+    }
+
+    private LinearLayout koupTopPill(String iconName, String label, int accentColor, int darkBg, View.OnClickListener click, View.OnLongClickListener longClick) {
+        LinearLayout p = new LinearLayout(this);
+        p.setGravity(Gravity.CENTER_VERTICAL);
+        GradientDrawable bg = round(LIGHT ? 0xE6FFFFFF : darkBg, 15);
+        bg.setStroke(Math.max(1, (int) s), (accentColor & 0x00FFFFFF) | 0x88000000);
+        p.setBackground(bg);
+        int ph = label != null && label.length() > 0 ? (int) (8 * s) : (int) (7 * s);
+        p.setPadding(ph, (int) (5 * s), label != null && label.length() > 0 ? (int) (10 * s) : ph, (int) (5 * s));
+        ImageView ic = icon(iconName, 14.5f);
+        ic.setColorFilter(accentColor);
+        p.addView(ic, new LinearLayout.LayoutParams((int) (14.5f * s), (int) (14.5f * s)));
+        if (label != null && label.length() > 0) {
+            TextView tv = tv(label, 11.5f, TEXT, true);
+            tv.setPadding((int) (5 * s), 0, 0, 0);
+            p.addView(tv);
+        }
+        p.setOnClickListener(click);
+        if (longClick != null) p.setOnLongClickListener(longClick);
+        return p;
     }
 
     private void koupGtMetrics() {
@@ -5573,7 +5630,7 @@ public class Main extends Activity {
         dateTv.setPadding((int) (12 * s), 0, 0, 0);
         row.addView(timeTv);
         row.addView(dateTv);
-        if (vertical) dateTv.setVisibility(View.GONE);
+        if (vertical || W0 < 900) dateTv.setVisibility(View.GONE);
         topSpeedTv = null; topOilTv = null; topIconName = null; weatherBox = null;
         topNavPill = null; topNavIc = null; topNavDistTv = null;
         placeWrap(board, row, 18, 10);
@@ -5584,41 +5641,48 @@ public class Main extends Activity {
         wifiIc = null; btIc = null;
         addCarData(right);
 
-        // Botón rápido «Cámara» (toque: Cámara Mercedes · mantener: Guías sobre cámara de fábrica)
-        LinearLayout camPill = new LinearLayout(this);
-        camPill.setGravity(Gravity.CENTER_VERTICAL);
-        GradientDrawable cbg = round(LIGHT ? 0xE6FFFFFF : 0xCC121922, 16);
-        cbg.setStroke(Math.max(1, (int) s), 0x8828C8FF);
-        camPill.setBackground(cbg);
-        camPill.setPadding((int) (9 * s), (int) (5 * s), (int) (11 * s), (int) (5 * s));
-        ImageView cic = icon("photo_camera", 15);
-        cic.setColorFilter(0xFF28C8FF);
-        camPill.addView(cic, new LinearLayout.LayoutParams((int) (15 * s), (int) (15 * s)));
-        TextView clbl = tv("Cámara", 12, TEXT, true);
-        clbl.setPadding((int) (5 * s), 0, 0, 0);
-        camPill.addView(clbl);
-        camPill.setOnClickListener(new View.OnClickListener() { public void onClick(View v) { openMercedesCam(); } });
-        camPill.setOnLongClickListener(new View.OnLongClickListener() { public boolean onLongClick(View v) { openFactoryCamWithGuides(); return true; } });
-        LinearLayout.LayoutParams clp2 = new LinearLayout.LayoutParams(-2, (int) (32 * s));
-        clp2.rightMargin = (int) (6 * s);
+        boolean tight = vertical || W0 < 780;
+        int pillH = (int) (31 * s);
+        int gapR = (int) (5 * s);
+
+        // 1) Google Gemini Voz (toque: Copiloto Gemini · mantener: App oficial Gemini Live)
+        LinearLayout gemPill = koupTopPill("star", tight ? "IA" : "Gemini", 0xFF4DA3FF, 0xCC11192A,
+            new View.OnClickListener() { public void onClick(View v) { openGemini(); } },
+            new View.OnLongClickListener() { public boolean onLongClick(View v) { GeminiCopilot.openOfficialGeminiApp(Main.this, true); return true; } });
+        LinearLayout.LayoutParams glp = new LinearLayout.LayoutParams(-2, pillH);
+        glp.rightMargin = gapR;
+        right.addView(gemPill, glp);
+
+        // 2) YouTube (toque: YouTube con Boost RAM · mantener: elegir otra app de video)
+        LinearLayout ytPill = koupTopPill("play_arrow", tight ? "YT" : "YouTube", 0xFFFF2B38, 0xCC211216,
+            new View.OnClickListener() { public void onClick(View v) { openYouTube(); } },
+            new View.OnLongClickListener() { public boolean onLongClick(View v) { pickFor("youtube", "YouTube / Video"); return true; } });
+        LinearLayout.LayoutParams ylp = new LinearLayout.LayoutParams(-2, pillH);
+        ylp.rightMargin = gapR;
+        right.addView(ytPill, ylp);
+
+        // 3) CarPlay (toque: CarPlay con Boost RAM · mantener: elegir ZLink / TLink / CarLink)
+        LinearLayout cpPill = koupTopPill("phone_iphone", tight ? "CP" : "CarPlay", 0xFF34D399, 0xCC101E1A,
+            new View.OnClickListener() { public void onClick(View v) { openCarPlay(); } },
+            new View.OnLongClickListener() { public boolean onLongClick(View v) { pickFor("carplay", "CarPlay"); return true; } });
+        LinearLayout.LayoutParams cplp = new LinearLayout.LayoutParams(-2, pillH);
+        cplp.rightMargin = gapR;
+        right.addView(cpPill, cplp);
+
+        // 4) Cámara Mercedes (toque: Cámara Mercedes · mantener: Guías sobre cámara de fábrica)
+        LinearLayout camPill = koupTopPill("photo_camera", tight ? "" : "Cámara", 0xFF28C8FF, 0xCC121922,
+            new View.OnClickListener() { public void onClick(View v) { openMercedesCam(); } },
+            new View.OnLongClickListener() { public boolean onLongClick(View v) { openFactoryCamWithGuides(); return true; } });
+        LinearLayout.LayoutParams clp2 = new LinearLayout.LayoutParams(-2, pillH);
+        clp2.rightMargin = gapR;
         right.addView(camPill, clp2);
 
-        // Botón rápido «Taller Koup» en la barra superior
-        LinearLayout tallerPill = new LinearLayout(this);
-        tallerPill.setGravity(Gravity.CENTER_VERTICAL);
-        GradientDrawable tbg = round(LIGHT ? 0xE6FFFFFF : 0xCC1A1216, 16);
-        tbg.setStroke(Math.max(1, (int) s), (RED & 0x00FFFFFF) | 0x99000000);
-        tallerPill.setBackground(tbg);
-        tallerPill.setPadding((int) (10 * s), (int) (5 * s), (int) (12 * s), (int) (5 * s));
-        ImageView tic = icon("build", 15);
-        tic.setColorFilter(RED);
-        tallerPill.addView(tic, new LinearLayout.LayoutParams((int) (15 * s), (int) (15 * s)));
-        TextView tlbl = tv("Taller Koup", 12, TEXT, true);
-        tlbl.setPadding((int) (6 * s), 0, 0, 0);
-        tallerPill.addView(tlbl);
-        tallerPill.setOnClickListener(new View.OnClickListener() { public void onClick(View v) { openKoupTaller(); } });
-        LinearLayout.LayoutParams tlp = new LinearLayout.LayoutParams(-2, (int) (32 * s));
-        tlp.rightMargin = (int) (8 * s);
+        // 5) Taller Koup
+        LinearLayout tallerPill = koupTopPill("build", tight ? "" : "Taller", RED, 0xCC1A1216,
+            new View.OnClickListener() { public void onClick(View v) { openKoupTaller(); } },
+            null);
+        LinearLayout.LayoutParams tlp = new LinearLayout.LayoutParams(-2, pillH);
+        tlp.rightMargin = (int) (7 * s);
         right.addView(tallerPill, tlp);
 
         if (prefs.getBoolean("status_icons", true)) {
@@ -15141,6 +15205,8 @@ public class Main extends Activity {
         else if ("nav_work".equals(id)) navigateSavedSlot("nav_work", "Trabajo");
         else if ("obd".equals(id)) openVehiclePanel();
         else if ("koup_taller".equals(id)) openKoupTaller();
+        else if ("gemini".equals(id)) openGemini();
+        else if ("youtube".equals(id)) openYouTube();
         else if ("cam_mercedes".equals(id)) openMercedesCam();
         else if ("cam_overlay".equals(id)) openFactoryCamWithGuides();
         else if ("phone".equals(id)) openPhonePanel();
@@ -18055,6 +18121,8 @@ public class Main extends Activity {
     }
 
     private void openCarPlay() {
+        PerfOpt.boostForAndroidAuto(this);
+        iconCache.clear();
         if (launchSaved("carplay")) return;
         String p = nativeProjectionApp();
         if (p != null && launchPkg(p)) return;

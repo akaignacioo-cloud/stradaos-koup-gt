@@ -40,6 +40,9 @@ final class KoupTaller {
         void openMercedesCam();
         void openFactoryCamWithGuides();
         void openAndroidAutoBoosted();
+        void openGemini();
+        void openYouTube();
+        void openCarPlayBoosted();
     }
 
     // ── Datos oficiales del manual Kia Cerato Koup 2015 (2.0 MPI 6MT) ──
@@ -149,7 +152,7 @@ final class KoupTaller {
         root.addView(head);
 
         // ── Barra de 5 pestañas táctiles ──
-        final String[] tabNames = {"Ficha y Fluidos", "Fusibles Int.", "Fusibles Motor", "OBD-II Kia", "Cámara / AA"};
+        final String[] tabNames = {"Ficha y Fluidos", "Fusibles Int.", "Fusibles Motor", "OBD-II Kia", "Gemini / Cám"};
         final TextView[] tabViews = new TextView[tabNames.length];
         LinearLayout tabBar = new LinearLayout(ctx);
         tabBar.setOrientation(LinearLayout.HORIZONTAL);
@@ -369,6 +372,49 @@ final class KoupTaller {
     }
 
     private static void renderCamAndAa(final Context ctx, float s, LinearLayout out, final AlertDialog[] ref, final Host host) {
+        // 0) Copiloto Google Gemini Voz + YouTube + CarPlay
+        LinearLayout gemCard = cardBox(ctx, s, 0xFF4DA3FF);
+        gemCard.addView(tv(ctx, s, "✦ GOOGLE GEMINI VOZ · YOUTUBE · CARPLAY", 12, 0xFF4DA3FF, true));
+        TextView gdesc = tv(ctx, s, "Habla con Google Gemini en español (app oficial Gemini Live, Gemini Web o copiloto de voz integrado con datos de tu Cerato Koup), abre YouTube sin tirones o entra a CarPlay liberando RAM.", 12.5f, Main.SOFT, false);
+        gdesc.setSingleLine(false);
+        gdesc.setPadding(0, px(4, s), 0, px(10, s));
+        gemCard.addView(gdesc);
+
+        LinearLayout gBtns = new LinearLayout(ctx);
+        TextView bGem = pillBtn(ctx, s, "✦ Hablar con Gemini", 0xFF2563EB, Color.WHITE);
+        bGem.setOnClickListener(new View.OnClickListener() {
+            public void onClick(View v) {
+                if (ref[0] != null) try { ref[0].dismiss(); } catch (Throwable ignored) { }
+                if (host != null) host.openGemini();
+            }
+        });
+        gBtns.addView(bGem, new LinearLayout.LayoutParams(-2, px(38, s)));
+
+        TextView bYt = pillBtn(ctx, s, "▶ YouTube (Boost)", 0xFFE3262F, Color.WHITE);
+        bYt.setOnClickListener(new View.OnClickListener() {
+            public void onClick(View v) {
+                if (ref[0] != null) try { ref[0].dismiss(); } catch (Throwable ignored) { }
+                if (host != null) host.openYouTube();
+            }
+        });
+        LinearLayout.LayoutParams ylp = new LinearLayout.LayoutParams(-2, px(38, s));
+        ylp.leftMargin = px(8, s);
+        gBtns.addView(bYt, ylp);
+
+        TextView bCp = pillBtn(ctx, s, "CarPlay (Boost)", 0xFF1F9D68, Color.WHITE);
+        bCp.setOnClickListener(new View.OnClickListener() {
+            public void onClick(View v) {
+                if (ref[0] != null) try { ref[0].dismiss(); } catch (Throwable ignored) { }
+                if (host != null) host.openCarPlayBoosted();
+            }
+        });
+        LinearLayout.LayoutParams cplp = new LinearLayout.LayoutParams(-2, px(38, s));
+        cplp.leftMargin = px(8, s);
+        gBtns.addView(bCp, cplp);
+
+        gemCard.addView(gBtns);
+        out.addView(gemCard, cardLp(s));
+
         // 1) Cámara de Retroceso con Guías estilo Mercedes-Benz
         LinearLayout camCard = cardBox(ctx, s, 0xFF28C8FF);
         camCard.addView(tv(ctx, s, "CÁMARA DE RETROCESO · GUÍAS ESTILO MERCEDES-BENZ", 12, 0xFF28C8FF, true));
@@ -406,10 +452,10 @@ final class KoupTaller {
         camCard.addView(cnote);
         out.addView(camCard, cardLp(s));
 
-        // 2) Optimizar Android Auto en esta pantalla
+        // 2) Optimizar CarPlay y Android Auto en esta pantalla
         LinearLayout aaCard = cardBox(ctx, s, Main.RED);
-        aaCard.addView(tv(ctx, s, "OPTIMIZAR PANTALLA DE ANDROID AUTO", 12, Main.RED, true));
-        TextView adesc = tv(ctx, s, "Al abrir Android Auto desde aquí, StradaOS Koup GT limpia las cachés del mapa y fotos y cierra apps espejo en conflicto (EasyConnection/CarbitLink) para darle el máximo de RAM libre a ZLink / TLink / Open Headunit.", 12.5f, Main.SOFT, false);
+        aaCard.addView(tv(ctx, s, "OPTIMIZAR PANTALLA DE CARPLAY Y ANDROID AUTO", 12, Main.RED, true));
+        TextView adesc = tv(ctx, s, "Al abrir CarPlay o Android Auto desde StradaOS Koup GT, se limpian cachés del mapa/fotos y se cierran apps espejo en conflicto (EasyConnection/CarbitLink) para darle el máximo de RAM libre a ZLink / TLink / CarLink.", 12.5f, Main.SOFT, false);
         adesc.setSingleLine(false);
         adesc.setPadding(0, px(4, s), 0, px(10, s));
         aaCard.addView(adesc);
@@ -423,9 +469,9 @@ final class KoupTaller {
         });
         aaCard.addView(bAa, new LinearLayout.LayoutParams(-2, px(38, s)));
 
-        TextView atips = tv(ctx, s, "3 ajustes en tu celular para que Android Auto vuele y se vea nítido:\n"
-            + "1) En el celular: Ajustes → Android Auto → toca 10 veces «Versión» para activar Modo Desarrollador → Resolución de video → elige 720p (más fluido) o 1080p (si tu pantalla es HD).\n"
-            + "2) En Android Auto (celular) → Batería → «Sin restricciones» para evitar cortes en Waze/Spotify.\n"
+        TextView atips = tv(ctx, s, "Consejos rápidos para cero cortes:\n"
+            + "1) En CarPlay inalámbrico, activa «Rendimiento de pantalla → Fluido» en Ajustes de StradaOS para evitar calentamiento.\n"
+            + "2) En Android Auto (celular): Ajustes → Android Auto → toca 10 veces «Versión» → Resolución → 720p o 1080p, y Batería → Sin restricciones.\n"
             + "3) Si usas cable USB, usa un cable corto (<= 1 m) de datos de buena calidad.", 11.5f, Main.MUTED, false);
         atips.setSingleLine(false);
         atips.setPadding(0, px(8, s), 0, 0);
