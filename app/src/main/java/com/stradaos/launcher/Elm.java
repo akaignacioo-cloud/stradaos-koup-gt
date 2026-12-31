@@ -595,6 +595,61 @@ public class Elm {
         return !cmd("ATCF" + id, 1500).contains("?") && !cmd("ATCM" + (open ? "700" : "7FF"), 1500).contains("?");
     }
 
+    /**
+     * Captura de forma 100 % pasiva (solo lectura) una única trama CAN de 11 bits (ej. SAS11 «2B0» del volante Kia)
+     * y restaura inmediatamente los filtros OBD-II estándar (7E8/7F8/7DF) en finally.
+     */
+    synchronized byte[] sniffCanFrame(String idHex, int timeoutMs) throws IOException {
+        if (demo != null || !can || can29 || out == null || in == null) return null;
+        if (idHex == null || !idHex.matches("[0-9A-Fa-f]{3}")) return null;
+        String id = idHex.toUpperCase(Locale.US);
+        try {
+            String ok = cmd("ATCRA" + id, 800);
+            if (ok.contains("?")) return null;
+            while (in.available() > 0) in.read();
+            out.write("ATMA\r".getBytes("US-ASCII"));
+            out.flush();
+            StringBuilder line = new StringBuilder();
+            String captured = null;
+            long end = System.currentTimeMillis() + Math.max(120, timeoutMs);
+            if (tcp != null) tcp.setSoTimeout(Math.max(150, timeoutMs));
+            while (System.currentTimeMillis() < end) {
+                if (in.available() > 0 || tcp != null) {
+                    int ch;
+                    try { ch = in.read(); } catch (java.net.SocketTimeoutException e) { break; }
+                    if (ch < 0) break;
+                    if (ch == '>') break;
+                    if (ch == '\r' || ch == '\n') {
+                        String hex = line.toString().toUpperCase(Locale.US).replaceAll("[^0-9A-F]", "");
+                        line.setLength(0);
+                        if (hex.length() >= 4 && !hex.startsWith("AT")) {
+                            captured = hex;
+                            break;
+                        }
+                    } else if (line.length() < 64) {
+                        line.append((char) ch);
+                    }
+                } else {
+                    try { Thread.sleep(6); } catch (InterruptedException e) { break; }
+                }
+            }
+            // Salir inmediatamente del modo monitor ATMA y drenar hasta el prompt '>'
+            out.write("\r".getBytes("US-ASCII"));
+            out.flush();
+            readPrompt(450);
+            if (captured == null || captured.length() < 4) return null;
+            int n = Math.min(8, captured.length() / 2);
+            byte[] b = new byte[n];
+            for (int i = 0; i < n; i++) b[i] = (byte) Integer.parseInt(captured.substring(i * 2, i * 2 + 2), 16);
+            return b;
+        } finally {
+            try { cmd("ATCRA", 600); } catch (Throwable ignored) { }
+            try { cmd("ATCF7E8", 800); } catch (Throwable ignored) { }
+            try { cmd("ATCM7F8", 800); } catch (Throwable ignored) { }
+            try { cmd("ATSH7DF", 800); } catch (Throwable ignored) { }
+        }
+    }
+
     /** Todas las respuestas a un PID (una por computador que contesta). */
     java.util.List<byte[]> pidAll(int pid) throws IOException {
         return allData(cmd(String.format(Locale.US, "01%02X", pid), 3000), 0x41, pid);

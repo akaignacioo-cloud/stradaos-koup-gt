@@ -57,8 +57,9 @@ public class MercedesCam extends Activity implements TextureView.SurfaceTextureL
     private MercedesGuidesView guides;
     private LinearLayout calibPanel;
     private LinearLayout fallbackBox;
-    private TextView statusTv, hdBtn, nightBtn, soundBtn, parkBtn, mirrorBtn, styleBtn;
+    private TextView statusTv, hdBtn, nightBtn, soundBtn, parkBtn, mirrorBtn, styleBtn, canSteerBtn;
     private SeekBar sbTop, sbBotW, sbTopW, sbSens;
+    private long manualTouchUntil;
 
     private Camera camera;
     private int camIndex = 0;
@@ -85,6 +86,14 @@ public class MercedesCam extends Activity implements TextureView.SurfaceTextureL
     private volatile boolean previewActive;
     private long lastVisionMs;
     private final float[] radarOut = new float[4];
+
+    private final Runnable canSteerTick = new Runnable() {
+        public void run() {
+            if (isFinishing()) return;
+            syncCanSteerUi();
+            uiHandler.postDelayed(this, 160);
+        }
+    };
 
     @Override
     protected void onCreate(Bundle b) {
@@ -127,7 +136,7 @@ public class MercedesCam extends Activity implements TextureView.SurfaceTextureL
         nightBoostOverlay.setVisibility(View.GONE);
         root.addView(nightBoostOverlay, new FrameLayout.LayoutParams(-1, -1));
 
-        // 3) HUD Mercedes-Benz MBUX + PARKTRONIC (arrastrar izq/der curva la trayectoria en vivo)
+        // 3) HUD Mercedes-Benz MBUX + PARKTRONIC (arrastrar izq/der curva la trayectoria en vivo; pausa CAN 4 s)
         guides = new MercedesGuidesView(this);
         guides.setParktronicEnabled(parkOn);
         guides.setOnTouchListener(new View.OnTouchListener() {
@@ -136,10 +145,12 @@ public class MercedesCam extends Activity implements TextureView.SurfaceTextureL
                 if (e.getActionMasked() == MotionEvent.ACTION_DOWN) {
                     x0 = e.getX();
                     startSteer = guides.getSteer();
+                    manualTouchUntil = SystemClock.elapsedRealtime() + 4000L;
                     return true;
                 }
                 if (e.getActionMasked() == MotionEvent.ACTION_MOVE) {
                     float dx = (e.getX() - x0) / Math.max(1f, v.getWidth() * 0.40f);
+                    manualTouchUntil = SystemClock.elapsedRealtime() + 4000L;
                     guides.setSteerImmediate(startSteer + dx);
                     return true;
                 }
@@ -275,14 +286,46 @@ public class MercedesCam extends Activity implements TextureView.SurfaceTextureL
         row.setBackground(pillBg(0xD6080B12, 14, 0x44FFFFFF));
         row.setPadding(dp(7), dp(5), dp(7), dp(5));
         row.addView(btn("↶ Izq", 0x2EFFFFFF, new View.OnClickListener() {
-            public void onClick(View v) { guides.setSteer(guides.getSteer() - 0.35f); }
+            public void onClick(View v) {
+                manualTouchUntil = SystemClock.elapsedRealtime() + 4000L;
+                guides.setSteer(guides.getSteer() - 0.35f);
+            }
         }), new LinearLayout.LayoutParams(-2, dp(34)));
         row.addView(btn("↑ Recto", 0x40FFFFFF, new View.OnClickListener() {
-            public void onClick(View v) { guides.setSteer(0f); }
+            public void onClick(View v) {
+                manualTouchUntil = SystemClock.elapsedRealtime() + 4000L;
+                guides.setSteer(0f);
+            }
         }), btnLp());
         row.addView(btn("↷ Der", 0x2EFFFFFF, new View.OnClickListener() {
-            public void onClick(View v) { guides.setSteer(guides.getSteer() + 0.35f); }
+            public void onClick(View v) {
+                manualTouchUntil = SystemClock.elapsedRealtime() + 4000L;
+                guides.setSteer(guides.getSteer() + 0.35f);
+            }
         }), btnLp());
+
+        boolean canOn = KiaCanSteer.isEnabled(this);
+        canSteerBtn = btn(canOn ? "Volante CAN" : "CAN: OFF", canOn ? 0xFF1F9D68 : 0x2EFFFFFF, new View.OnClickListener() {
+            public void onClick(View v) {
+                boolean next = !KiaCanSteer.isEnabled(MercedesCam.this);
+                KiaCanSteer.setEnabled(MercedesCam.this, next);
+                if (!next) guides.setCanBadge("");
+                syncCanSteerUi();
+                Toast.makeText(MercedesCam.this, next
+                    ? "Volante CAN activado (mantén presionado para invertir izq/der)"
+                    : "Volante CAN pausado (modo táctil manual)", Toast.LENGTH_SHORT).show();
+            }
+        });
+        canSteerBtn.setOnLongClickListener(new View.OnLongClickListener() {
+            public boolean onLongClick(View v) {
+                boolean inv = !KiaCanSteer.isInverted(MercedesCam.this);
+                KiaCanSteer.setInverted(MercedesCam.this, inv);
+                Toast.makeText(MercedesCam.this, inv ? "Dirección volante CAN invertida" : "Dirección volante CAN normal", Toast.LENGTH_SHORT).show();
+                return true;
+            }
+        });
+        row.addView(canSteerBtn, btnLp());
+
         row.addView(btn("Cám", 0x2EFFFFFF, new View.OnClickListener() {
             public void onClick(View v) {
                 if (camCount > 1) {
@@ -296,6 +339,30 @@ public class MercedesCam extends Activity implements TextureView.SurfaceTextureL
             }
         }), btnLp());
         return row;
+    }
+
+    private void syncCanSteerUi() {
+        boolean on = KiaCanSteer.isEnabled(this);
+        boolean fresh = on && KiaCanSteer.hasFresh();
+        if (fresh && SystemClock.elapsedRealtime() >= manualTouchUntil) {
+            float st = KiaCanSteer.normalizedSteer(this);
+            if (!Float.isNaN(st)) guides.setSteer(st);
+            guides.setCanBadge(KiaCanSteer.badgeText(this));
+        } else if (!on || !fresh) {
+            guides.setCanBadge("");
+        }
+        if (canSteerBtn != null) {
+            if (fresh) {
+                canSteerBtn.setText(KiaCanSteer.badgeText(this));
+                canSteerBtn.setBackground(pillBg(0xFF1F9D68, 10, 0));
+            } else if (on) {
+                canSteerBtn.setText(Obd.running() ? "CAN: listo" : "Volante CAN");
+                canSteerBtn.setBackground(pillBg(Obd.running() ? 0xFF1D4ED8 : 0x33FFFFFF, 10, 0));
+            } else {
+                canSteerBtn.setText("CAN: OFF");
+                canSteerBtn.setBackground(pillBg(0x2EFFFFFF, 10, 0));
+            }
+        }
     }
 
     private LinearLayout buildCalibPanel() {
@@ -464,6 +531,9 @@ public class MercedesCam extends Activity implements TextureView.SurfaceTextureL
     @Override
     protected void onResume() {
         super.onResume();
+        KiaCanSteer.setActive(true);
+        uiHandler.removeCallbacks(canSteerTick);
+        uiHandler.post(canSteerTick);
         if (Build.VERSION.SDK_INT >= 23 && checkSelfPermission(android.Manifest.permission.CAMERA) != PackageManager.PERMISSION_GRANTED) {
             if (!askedPerm) {
                 askedPerm = true;
@@ -480,6 +550,8 @@ public class MercedesCam extends Activity implements TextureView.SurfaceTextureL
     @Override
     protected void onPause() {
         super.onPause();
+        uiHandler.removeCallbacks(canSteerTick);
+        KiaCanSteer.setActive(false);
         if (audio != null) audio.silence();
         stopCamera();
         stopVisionThread();

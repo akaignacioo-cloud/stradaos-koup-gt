@@ -524,6 +524,34 @@ public class Obd {
         changed();
     }
 
+    /** true si el monitor OBD-II está corriendo en modo simulador Demo (para probar sin cable). */
+    static boolean isDemoActive(Context c) {
+        return running && "demo".equals(prefs(c).getString("obd_addr", ""));
+    }
+
+    /** Activa o desactiva el modo Demo OBD-II en 1 toque, preservando la dirección real del adaptador Bluetooth/USB. */
+    static void toggleDemoMode(Context c) {
+        SharedPreferences p = prefs(c);
+        if (isDemoActive(c)) {
+            String prev = p.getString("obd_prev_addr", "");
+            boolean prevOn = p.getBoolean("obd_prev_on", false);
+            SharedPreferences.Editor ed = p.edit().putBoolean("obd_on", prevOn);
+            if (prev.length() > 0) ed.putString("obd_addr", prev);
+            else ed.remove("obd_addr");
+            ed.apply();
+            ObdService.stop(c);
+            if (prevOn && prev.length() > 0) ObdService.start(c);
+        } else {
+            String cur = p.getString("obd_addr", "");
+            if (!"demo".equals(cur)) {
+                p.edit().putString("obd_prev_addr", cur).putBoolean("obd_prev_on", p.getBoolean("obd_on", false)).apply();
+            }
+            p.edit().putString("obd_addr", "demo").putBoolean("obd_on", true).apply();
+            ObdService.stop(c);
+            ObdService.start(c);
+        }
+    }
+
     /** Pide el «freeze frame» (datos al momento del código); llega en la siguiente vuelta. */
     static void requestFreeze() { freezeDone = false; freezeRequested = true; }
 
@@ -741,6 +769,7 @@ public class Obd {
             if (empty >= 3) { status = LIVE; statusMsg = "Conectado"; }
             empty = 0;
             Own.step(elm, prefs(app), addrNow);      // 2.61: los datos propios, de a uno (sin ninguno, no hace nada)
+            KiaCanSteer.poll(elm, addrNow, app);     // 2.63: ángulo real de volante Kia 2015 (solo con Cámara Mercedes abierta)
             evaluate();
             if (clearRequested) {
                 clearRequested = false;

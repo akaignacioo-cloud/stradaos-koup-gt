@@ -471,4 +471,159 @@ final class KoupGT {
             if (bg != null) { bg.recycle(); bg = null; }
         }
     }
+
+    /**
+     * Estima la marcha actual (1ª..6ª o N) de la caja manual M6CF3 del Kia Cerato Koup 2015 (Nu 2.0L MPI,
+     * neumáticos 215/45R17) a partir de RPM y velocidad reales del escáner OBD-II.
+     */
+    static String estimateGear6MT(float rpm, float kmh) {
+        if (Float.isNaN(rpm) || rpm < 600f) return "—";
+        if (Float.isNaN(kmh) || kmh < 4f) return "N";
+        float ratio = (kmh * 1000f) / rpm; // km/h por cada 1000 rpm
+        if (ratio < 11.2f) return "1ª";
+        if (ratio < 17.2f) return "2ª";
+        if (ratio < 23.5f) return "3ª";
+        if (ratio < 29.8f) return "4ª";
+        if (ratio < 35.5f) return "5ª";
+        return "6ª";
+    }
+
+    /**
+     * Barra Shift Light 6MT de 10 LEDs progresivos calibrada al motor Nu 2.0L MPI (G4NA, corte ~6.750 rpm):
+     *  - < 3.800 rpm: LEDs apagados (discreto, sin distraer en ciudad).
+     *  - 3.800–5.199 rpm: Cian / Esmeralda (zona alegre).
+     *  - 5.200–5.899 rpm: Ámbar deportivo (preparar cambio).
+     *  - 5.900–6.200+ rpm: Rojo Kia pulsante + aviso «CAMBIO ↑» (y beep opcional).
+     * Cero alocaciones en onDraw. Compatible API 16+.
+     */
+    static final class ShiftLightBar extends View {
+        private final boolean light;
+        private final float s;
+        private final Paint pLed = new Paint(Paint.ANTI_ALIAS_FLAG);
+        private final Paint pGlow = new Paint(Paint.ANTI_ALIAS_FLAG);
+        private final Paint pTxt = new Paint(Paint.ANTI_ALIAS_FLAG);
+        private final Paint pBg = new Paint(Paint.ANTI_ALIAS_FLAG);
+        private final RectF rf = new RectF();
+
+        private boolean live;
+        private float rpm;
+        private float speedKmh;
+        private int shiftRpm = 6200;
+        private boolean beepOn = true;
+        private long lastBeepMs;
+
+        ShiftLightBar(Context c, boolean light, float scale) {
+            super(c);
+            this.light = light;
+            this.s = scale > 0 ? scale : 1f;
+            pLed.setStyle(Paint.Style.FILL);
+            pGlow.setStyle(Paint.Style.FILL);
+            pBg.setStyle(Paint.Style.FILL);
+            pTxt.setTypeface(Typeface.DEFAULT_BOLD);
+            reloadPrefs(c);
+        }
+
+        void reloadPrefs(Context c) {
+            try {
+                android.content.SharedPreferences p = c.getSharedPreferences("launcher", Context.MODE_PRIVATE);
+                shiftRpm = p.getInt("koup_shift_rpm", 6200);
+                beepOn = p.getBoolean("koup_shift_beep", true);
+            } catch (Throwable ignored) { }
+        }
+
+        void update(boolean isLive, float rpmVal, float kmhVal) {
+            boolean ch = (live != isLive)
+                || (Math.abs(rpm - (Float.isNaN(rpmVal) ? 0f : rpmVal)) >= 15f)
+                || (Math.abs(speedKmh - (Float.isNaN(kmhVal) ? 0f : kmhVal)) >= 0.8f);
+            this.live = isLive;
+            this.rpm = Float.isNaN(rpmVal) ? 0f : rpmVal;
+            this.speedKmh = Float.isNaN(kmhVal) ? 0f : kmhVal;
+            if (live && beepOn && rpm >= shiftRpm) {
+                long now = android.os.SystemClock.elapsedRealtime();
+                if (now - lastBeepMs > 1800L) {
+                    lastBeepMs = now;
+                    try {
+                        android.media.ToneGenerator tg = new android.media.ToneGenerator(android.media.AudioManager.STREAM_MUSIC, 65);
+                        tg.startTone(android.media.ToneGenerator.TONE_PROP_BEEP2, 110);
+                        final android.media.ToneGenerator ftg = tg;
+                        postDelayed(new Runnable() { public void run() { try { ftg.release(); } catch (Throwable ignored) { } } }, 220);
+                    } catch (Throwable ignored) { }
+                }
+            }
+            if (ch || (live && rpm >= shiftRpm)) invalidate();
+        }
+
+        @Override protected void onDraw(Canvas c) {
+            int w = getWidth(), h = getHeight();
+            if (w <= 0 || h <= 0) return;
+
+            float cy = h * 0.5f;
+            float leftPad = 6 * s;
+            float rightZone = Math.min(w * 0.34f, 124 * s);
+            float ledAreaW = Math.max(40 * s, w - leftPad - rightZone - 10 * s);
+            int leds = 10;
+            float gap = Math.max(3f, 4f * s);
+            float ledW = (ledAreaW - gap * (leds - 1)) / leds;
+            float ledH = Math.max(5f, Math.min(h * 0.44f, 7.5f * s));
+            float rad = ledH * 0.5f;
+
+            // Cuántos LEDs encender entre 3.500 rpm y shiftRpm
+            int litCount = 0;
+            boolean flashShift = false;
+            if (live && rpm >= 3500f) {
+                float span = Math.max(600f, shiftRpm - 3500f);
+                float frac = (rpm - 3500f) / span;
+                if (frac >= 1.0f) {
+                    litCount = leds;
+                    flashShift = ((android.os.SystemClock.uptimeMillis() / 140L) % 2L) == 0L;
+                } else {
+                    litCount = Math.max(1, Math.min(leds, (int) Math.ceil(frac * leds)));
+                }
+            }
+
+            for (int i = 0; i < leds; i++) {
+                float lx = leftPad + i * (ledW + gap);
+                rf.set(lx, cy - ledH * 0.5f, lx + ledW, cy + ledH * 0.5f);
+                boolean lit = i < litCount;
+                if (lit) {
+                    int col;
+                    if (flashShift) col = 0xFFFF1E2E;
+                    else if (i < 4) col = AA_MINT;
+                    else if (i < 7) col = 0xFFF59E0B;
+                    else col = KIA_RED;
+                    pGlow.setColor((col & 0x00FFFFFF) | 0x44000000);
+                    c.drawRoundRect(lx - 1.5f * s, rf.top - 1.5f * s, lx + ledW + 1.5f * s, rf.bottom + 1.5f * s, rad + s, rad + s, pGlow);
+                    pLed.setColor(col);
+                } else {
+                    pLed.setColor(light ? 0x1A000000 : 0x1FFFFFFF);
+                }
+                c.drawRoundRect(rf, rad, rad, pLed);
+            }
+
+            // Cápsula derecha: Marcha 6MT + RPM en vivo (o estado OBD discreto)
+            float rx = leftPad + ledAreaW + 8 * s;
+            rf.set(rx, 1.5f * s, w - 4 * s, h - 1.5f * s);
+            boolean alert = live && rpm >= shiftRpm;
+            pBg.setColor(alert ? KIA_RED : (live ? (light ? 0x14000000 : 0xFF0A1220) : (light ? 0x0D000000 : 0x14FFFFFF)));
+            c.drawRoundRect(rf, 7 * s, 7 * s, pBg);
+
+            pTxt.setTextSize(Math.max(8.5f, 9.6f * s));
+            pTxt.setTextAlign(Paint.Align.CENTER);
+            String label;
+            if (alert) {
+                pTxt.setColor(0xFFFFFFFF);
+                label = "CAMBIO ↑ " + Math.round(rpm);
+            } else if (live) {
+                pTxt.setColor(AA_CYAN);
+                String gear = estimateGear6MT(rpm, speedKmh);
+                label = gear + " · " + Math.round(rpm) + " rpm";
+            } else {
+                pTxt.setColor(light ? 0xFF6B778C : 0xFF7B8CA8);
+                label = "SHIFT 6MT · OBD";
+            }
+            c.drawText(label, rf.centerX(), rf.centerY() + pTxt.getTextSize() * 0.35f, pTxt);
+
+            if (live && rpm >= shiftRpm) postInvalidateDelayed(120);
+        }
+    }
 }

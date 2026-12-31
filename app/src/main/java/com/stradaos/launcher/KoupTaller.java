@@ -53,6 +53,10 @@ final class KoupTaller {
         void openYouTube();
         void openCarPlayBoosted();
         void openTidalBoosted();
+        void openDspPanel();
+        void openSuitePanel();
+        void openHomePanel();
+        void openConnectPanel();
     }
 
     private static final String[][] SPECS = {
@@ -152,8 +156,8 @@ final class KoupTaller {
         head.addView(closeBtn, new LinearLayout.LayoutParams(px(40, s), px(34, s)));
         root.addView(head);
 
-        // ── 6 pestañas táctiles (estilo MPH-OS) ──
-        final String[] tabNames = {"Mi Koup", "Relojes", "Viajes", "Salud", "Diagnóstico", "Apps / Cám"};
+        // ── 6 pestañas táctiles (estilo MPH-OS + Lab I+D) ──
+        final String[] tabNames = {"Mi Koup", "Relojes", "Viajes", "Salud", "Diagnóstico", "Apps / I+D"};
         final TextView[] tabViews = new TextView[tabNames.length];
         LinearLayout tabBar = new LinearLayout(ctx);
         tabBar.setOrientation(LinearLayout.HORIZONTAL);
@@ -190,7 +194,7 @@ final class KoupTaller {
                 String q = search.getText() != null ? search.getText().toString().trim().toLowerCase(Locale.US) : "";
                 content.removeAllViews();
                 if (curTab[0] == TAB_SPECS) renderSpecs(ctx, s, content);
-                else if (curTab[0] == TAB_GAUGES) renderGauges(ctx, s, content, ref, host);
+                else if (curTab[0] == TAB_GAUGES) renderGauges(ctx, s, content, ref, host, renderRef[0]);
                 else if (curTab[0] == TAB_TRIPS) renderTrips(ctx, s, content, renderRef[0]);
                 else if (curTab[0] == TAB_HEALTH) renderHealth(ctx, s, content, ref, host);
                 else if (curTab[0] == TAB_DIAG) renderDiagAndFuses(ctx, s, content, q, ref, host);
@@ -230,9 +234,27 @@ final class KoupTaller {
 
         renderRef[0].run();
 
+        final android.os.Handler liveH = new android.os.Handler(android.os.Looper.getMainLooper());
+        final Runnable liveTick = new Runnable() {
+            public void run() {
+                if (ref[0] == null || !ref[0].isShowing()) return;
+                if (curTab[0] == TAB_GAUGES && Obd.running()) {
+                    int sy = scroll.getScrollY();
+                    content.removeAllViews();
+                    renderGauges(ctx, s, content, ref, host, renderRef[0]);
+                    scroll.scrollTo(0, sy);
+                }
+                liveH.postDelayed(this, 600);
+            }
+        };
+
         AlertDialog d = new AlertDialog.Builder(ctx, dlgTheme).setView(root).create();
         ref[0] = d;
+        d.setOnDismissListener(new android.content.DialogInterface.OnDismissListener() {
+            public void onDismiss(android.content.DialogInterface di) { liveH.removeCallbacks(liveTick); }
+        });
         d.show();
+        liveH.postDelayed(liveTick, 600);
         try {
             if (d.getWindow() != null) {
                 int sw = ctx.getResources().getDisplayMetrics().widthPixels;
@@ -254,31 +276,62 @@ final class KoupTaller {
         }
     }
 
-    /** Pestaña 1: Relojes / Telemetría en vivo estilo MPH-OS (barras de progreso + valores reales OBD-II). */
-    private static void renderGauges(Context ctx, float s, LinearLayout out, final AlertDialog[] ref, final Host host) {
+    /** Pestaña 1: Relojes / Telemetría en vivo + Shift Light 6MT + Botón Modo Demo OBD-II. */
+    private static void renderGauges(final Context ctx, float s, LinearLayout out, final AlertDialog[] ref, final Host host, final Runnable refresh) {
         boolean live = Obd.running() && Obd.status == Obd.LIVE;
+        boolean demo = Obd.isDemoActive(ctx);
         LinearLayout top = cardBox(ctx, s, live ? KoupGT.AA_MINT : KoupGT.AA_CYAN);
-        top.addView(tv(ctx, s, live ? "TELEMETRÍA EN VIVO · NU 2.0L G4NA" : "RELOJES DE MOTOR · ESPERANDO ADAPTADOR OBD-II", 12, live ? KoupGT.AA_MINT : KoupGT.AA_CYAN, true));
-        TextView desc = tv(ctx, s, live
-            ? "Lecturas en tiempo real desde la ECU Continental SIM2K-241."
-            : "Conecta un adaptador ELM327 Bluetooth clásico (vLinker MC+ / OBDLink MX+) para ver en vivo RPM, refrigerante, carga, acelerador, admisión y combustible.", 12f, Main.SOFT, false);
+        top.addView(tv(ctx, s, demo
+            ? "MODO DEMO OBD-II ACTIVO · SIMULADOR EN VIVO"
+            : (live ? "TELEMETRÍA EN VIVO · NU 2.0L G4NA (6MT)" : "RELOJES DE MOTOR · ESPERANDO ADAPTADOR OBD-II"),
+            12, live ? KoupGT.AA_MINT : KoupGT.AA_CYAN, true));
+        TextView desc = tv(ctx, s, demo
+            ? "Simulando motor Nu 2.0L, Shift Light 6MT y volante CAN dinámico en la Cámara Mercedes. Desactívalo cuando conectes tu ELM327 real."
+            : (live
+                ? "Lecturas en tiempo real desde la ECU Continental SIM2K-241."
+                : "Conecta un adaptador ELM327 Bluetooth/USB o activa «Probar Modo Demo» para ver todos los relojes, Shift Light 6MT y guías Mercedes dinámicas ahora mismo."),
+            12f, Main.SOFT, false);
         desc.setSingleLine(false);
         desc.setPadding(0, px(4, s), 0, px(8, s));
         top.addView(desc);
 
-        TextView bObd = pillBtn(ctx, s, live ? "Abrir Panel Completo OBD" : "Conectar Escáner OBD-II", KoupGT.AA_BLUE, Color.WHITE);
+        // Barra Shift Light 6MT en vivo
+        KoupGT.ShiftLightBar shiftBar = new KoupGT.ShiftLightBar(ctx, Main.LIGHT, s);
+        shiftBar.update(live, Obd.RPM.has() ? Obd.RPM.value : Float.NaN, Obd.SPEED.has() ? Obd.SPEED.value : Float.NaN);
+        LinearLayout.LayoutParams slp = new LinearLayout.LayoutParams(-1, px(24, s));
+        slp.bottomMargin = px(8, s);
+        top.addView(shiftBar, slp);
+
+        LinearLayout btns = new LinearLayout(ctx);
+        TextView bObd = pillBtn(ctx, s, live ? "Abrir Panel Completo OBD" : "Conectar ELM327 Real", KoupGT.AA_BLUE, Color.WHITE);
         bObd.setOnClickListener(new View.OnClickListener() {
             public void onClick(View v) {
                 if (ref[0] != null) try { ref[0].dismiss(); } catch (Throwable ignored) { }
                 if (host != null) { if (Obd.running()) host.openObdPanel(); else host.openObdSettings(); }
             }
         });
-        top.addView(bObd, new LinearLayout.LayoutParams(-2, px(36, s)));
+        btns.addView(bObd, new LinearLayout.LayoutParams(-2, px(36, s)));
+
+        TextView bDemo = pillBtn(ctx, s, demo ? "Apagar Modo Demo" : "Probar Modo Demo (sin cable)", demo ? KoupGT.KIA_RED : 0xFF1F9D68, Color.WHITE);
+        bDemo.setOnClickListener(new View.OnClickListener() {
+            public void onClick(View v) {
+                Obd.toggleDemoMode(ctx);
+                Toast.makeText(ctx, Obd.isDemoActive(ctx)
+                    ? "Modo Demo OBD-II activado (prueba relojes, Shift Light y Cámara CAN)"
+                    : "Modo Demo detenido", Toast.LENGTH_SHORT).show();
+                if (refresh != null) refresh.run();
+            }
+        });
+        LinearLayout.LayoutParams dlp = new LinearLayout.LayoutParams(-2, px(36, s));
+        dlp.leftMargin = px(8, s);
+        btns.addView(bDemo, dlp);
+        top.addView(btns);
         out.addView(top, cardLp(s));
 
         addGaugeBar(ctx, s, out, "Temperatura refrigerante", Obd.COOLANT.has() ? Obd.COOLANT.full() : "— °C (óptimo 88–95 °C)",
             Obd.COOLANT.has() ? Obd.COOLANT.value / 120f : 0f, KoupGT.AA_CYAN);
-        addGaugeBar(ctx, s, out, "Revoluciones del motor (RPM)", Obd.RPM.has() ? Obd.RPM.text() + " rpm" : "— rpm (ralentí ~700 rpm)",
+        String gearTxt = (live && Obd.RPM.has()) ? (" · Marcha " + KoupGT.estimateGear6MT(Obd.RPM.value, Obd.SPEED.has() ? Obd.SPEED.value : 0f)) : "";
+        addGaugeBar(ctx, s, out, "Revoluciones del motor (RPM)" + gearTxt, Obd.RPM.has() ? Obd.RPM.text() + " rpm" : "— rpm (ralentí ~700 rpm)",
             Obd.RPM.has() ? Obd.RPM.value / 7000f : 0f, KoupGT.KIA_RED);
         addGaugeBar(ctx, s, out, "Carga del motor", Obd.LOAD.has() ? Obd.LOAD.full() : "— %",
             Obd.LOAD.has() ? Obd.LOAD.value / 100f : 0f, 0xFF60A5FA);
@@ -288,6 +341,8 @@ final class KoupTaller {
             Obd.VOLT.has() ? Math.max(0f, (Obd.VOLT.value - 10f) / 6f) : 0f, 0xFFF59E0B);
         addGaugeBar(ctx, s, out, "Nivel de combustible", Obd.FUEL.has() ? Obd.FUEL.full() : "— % (estanque 50 L)",
             Obd.FUEL.has() ? Obd.FUEL.value / 100f : 0f, 0xFF38BDF8);
+        addGaugeBar(ctx, s, out, "Consumo instantáneo", Obd.CONSUMPTION.has() ? Obd.CONSUMPTION.full() : "— L/100 km",
+            Obd.CONSUMPTION.has() ? Obd.CONSUMPTION.value / 25f : 0f, 0xFF2DD4BF);
         addGaugeBar(ctx, s, out, "Aire de admisión (IAT)", Obd.INTAKE.has() ? Obd.INTAKE.full() : "— °C",
             Obd.INTAKE.has() ? Math.max(0f, (Obd.INTAKE.value + 10f) / 90f) : 0f, 0xFFA78BFA);
     }
@@ -437,6 +492,7 @@ final class KoupTaller {
             desc.setPadding(0, px(4, s), 0, px(8, s));
             statusCard.addView(desc);
 
+            LinearLayout diagBtns = new LinearLayout(ctx);
             TextView bPanel = pillBtn(ctx, s, live ? "Abrir Escáner OBD-II" : "Configurar ELM327 Bluetooth", KoupGT.AA_BLUE, Color.WHITE);
             bPanel.setOnClickListener(new View.OnClickListener() {
                 public void onClick(View v) {
@@ -444,7 +500,21 @@ final class KoupTaller {
                     if (host != null) { if (Obd.running()) host.openObdPanel(); else host.openObdSettings(); }
                 }
             });
-            statusCard.addView(bPanel, new LinearLayout.LayoutParams(-2, px(36, s)));
+            diagBtns.addView(bPanel, new LinearLayout.LayoutParams(-2, px(36, s)));
+
+            final String caruPkg = KoupSuite.findInstalled(ctx, KoupSuite.PKGS_CARUSPEX);
+            TextView bCaru = pillBtn(ctx, s, caruPkg != null ? "Abrir Caruspex UDS ✓" : "Caruspex UDS (GitHub ↗)", caruPkg != null ? 0xFF1F9D68 : Main.BTN, caruPkg != null ? Color.WHITE : Main.TEXT);
+            bCaru.setOnClickListener(new View.OnClickListener() {
+                public void onClick(View v) {
+                    if (ref[0] != null) try { ref[0].dismiss(); } catch (Throwable ignored) { }
+                    if (caruPkg != null) KoupSuite.launchFirst(ctx, KoupSuite.PKGS_CARUSPEX);
+                    else KoupSuite.openUrl(ctx, "https://github.com/SenseiIssei/Caruspex/releases");
+                }
+            });
+            LinearLayout.LayoutParams clp = new LinearLayout.LayoutParams(-2, px(36, s));
+            clp.leftMargin = px(8, s);
+            diagBtns.addView(bCaru, clp);
+            statusCard.addView(diagBtns);
             out.addView(statusCard, cardLp(s));
         }
 
@@ -572,10 +642,10 @@ final class KoupTaller {
         gemCard.addView(gBtns);
         out.addView(gemCard, cardLp(s));
 
-        // 1) Cámara Mercedes MBUX + Parktronic
+        // 1) Cámara Mercedes MBUX + Parktronic + Volante CAN 0x2B0
         LinearLayout camCard = cardBox(ctx, s, 0xFF28C8FF);
-        camCard.addView(tv(ctx, s, "CÁMARA FULL HD PRO · GUÍAS MERCEDES MBUX & PARKTRONIC", 12, 0xFF28C8FF, true));
-        TextView cdesc = tv(ctx, s, "Máxima definición nativa (hasta 1080p, 30 fps, antiparpadeo 50 Hz y realce GPU HD Pro / Noche), guías luminosas MBUX/AMG calibradas al Koup (1,78 m) y sensores PARKTRONIC ópticos de 4 zonas con alerta sonora progresiva.", 12.5f, Main.SOFT, false);
+        camCard.addView(tv(ctx, s, "CÁMARA FULL HD PRO · GUÍAS MERCEDES MBUX & VOLANTE CAN", 12, 0xFF28C8FF, true));
+        TextView cdesc = tv(ctx, s, "Máxima definición nativa (hasta 1080p, 30 fps, antiparpadeo 50 Hz y realce GPU HD Pro / Noche), sensores PARKTRONIC ópticos de 4 zonas y lectura de ángulo de volante Kia 2015 (CAN SAS11 0x2B0 / MDPS) para curvar las guías en tiempo real.", 12.5f, Main.SOFT, false);
         cdesc.setSingleLine(false);
         cdesc.setPadding(0, px(4, s), 0, px(10, s));
         camCard.addView(cdesc);
@@ -598,7 +668,58 @@ final class KoupTaller {
         camCard.addView(camBtns);
         out.addView(camCard, cardLp(s));
 
-        // 2) Anti-Corte Tidal y Música
+        // 2) Audio DSP Cabina Koup + Suite Open-Source GitHub ($0)
+        LinearLayout dspCard = cardBox(ctx, s, 0xFFA78BFA);
+        dspCard.addView(tv(ctx, s, "AUDIO DSP CABINA KOUP & SUITE OPEN-SOURCE GITHUB ($0)", 12, 0xFFA78BFA, true));
+        TextView ddesc = tv(ctx, s, "Perfil DSP activo: " + KoupSuite.dspShortLabel(ctx)
+            + ". Mejora los 6 parlantes del Koup sin root y abre o descarga desde GitHub oficial: CarLink, Open Headunit, RootlessJamesDSP, Metrolist, SmartTube, Caruspex y Organic Maps.", 12.5f, Main.SOFT, false);
+        ddesc.setSingleLine(false);
+        ddesc.setPadding(0, px(4, s), 0, px(10, s));
+        dspCard.addView(ddesc);
+
+        LinearLayout dBtns = new LinearLayout(ctx);
+        TextView bDsp = pillBtn(ctx, s, "Ecualizador DSP (" + KoupSuite.dspShortLabel(ctx) + ")", 0xFF7C3AED, Color.WHITE);
+        bDsp.setOnClickListener(new View.OnClickListener() {
+            public void onClick(View v) { if (ref[0] != null) try { ref[0].dismiss(); } catch (Throwable ignored) { } if (host != null) host.openDspPanel(); }
+        });
+        dBtns.addView(bDsp, new LinearLayout.LayoutParams(-2, px(38, s)));
+
+        TextView bSuite = pillBtn(ctx, s, "Abrir Suite GitHub ($0)", KoupGT.AA_BLUE, Color.WHITE);
+        bSuite.setOnClickListener(new View.OnClickListener() {
+            public void onClick(View v) { if (ref[0] != null) try { ref[0].dismiss(); } catch (Throwable ignored) { } if (host != null) host.openSuitePanel(); }
+        });
+        LinearLayout.LayoutParams sulp = new LinearLayout.LayoutParams(-2, px(38, s));
+        sulp.leftMargin = px(8, s);
+        dBtns.addView(bSuite, sulp);
+        dspCard.addView(dBtns);
+        out.addView(dspCard, cardLp(s));
+
+        // 3) Puente Wi-Fi «Koup Connect» + Domótica «Casa / Portón»
+        LinearLayout netCard = cardBox(ctx, s, 0xFFF59E0B);
+        netCard.addView(tv(ctx, s, "KOUP CONNECT (QR WI-FI) · CASA Y PORTÓN (HOME ASSISTANT)", 12, 0xFFF59E0B, true));
+        TextView ndesc = tv(ctx, s, "Escanea el QR con tu celular (sin instalar apps) para enviar direcciones directo a Maps/Waze de la pantalla, o dispara el portón eléctrico y luces de casa en 1 toque o al llegar por GPS.", 12.5f, Main.SOFT, false);
+        ndesc.setSingleLine(false);
+        ndesc.setPadding(0, px(4, s), 0, px(10, s));
+        netCard.addView(ndesc);
+
+        LinearLayout nBtns = new LinearLayout(ctx);
+        TextView bQr = pillBtn(ctx, s, "Mostrar QR Koup Connect", 0xFFD97706, Color.WHITE);
+        bQr.setOnClickListener(new View.OnClickListener() {
+            public void onClick(View v) { if (ref[0] != null) try { ref[0].dismiss(); } catch (Throwable ignored) { } if (host != null) host.openConnectPanel(); }
+        });
+        nBtns.addView(bQr, new LinearLayout.LayoutParams(-2, px(38, s)));
+
+        TextView bGate = pillBtn(ctx, s, "Casa / Portón", 0xFF1F9D68, Color.WHITE);
+        bGate.setOnClickListener(new View.OnClickListener() {
+            public void onClick(View v) { if (ref[0] != null) try { ref[0].dismiss(); } catch (Throwable ignored) { } if (host != null) host.openHomePanel(); }
+        });
+        LinearLayout.LayoutParams glp = new LinearLayout.LayoutParams(-2, px(38, s));
+        glp.leftMargin = px(8, s);
+        nBtns.addView(bGate, glp);
+        netCard.addView(nBtns);
+        out.addView(netCard, cardLp(s));
+
+        // 4) Anti-Corte Tidal y Música
         LinearLayout tiCard = cardBox(ctx, s, 0xFF34D399);
         tiCard.addView(tv(ctx, s, "ANTI-CORTE TIDAL Y MÚSICA (SIN SILENCIOS A LOS 5 MIN)", 12, 0xFF34D399, true));
         TextView tdesc = tv(ctx, s, "Mantiene Wi-Fi en alto rendimiento y CPU activa mientras suena Tidal, libera RAM del mapa automáticamente y reanuda la música si se corta sola.", 12.5f, Main.SOFT, false);

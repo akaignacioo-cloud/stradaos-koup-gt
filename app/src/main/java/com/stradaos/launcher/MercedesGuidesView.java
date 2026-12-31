@@ -149,6 +149,16 @@ public class MercedesGuidesView extends View {
         invalidate();
     }
 
+    private String canBadge = "";
+
+    public void setCanBadge(String badge) {
+        String next = badge != null ? badge : "";
+        if (!next.equals(canBadge)) {
+            canBadge = next;
+            invalidate();
+        }
+    }
+
     public float getSteer() { return targetSteer; }
     public float getTopFrac() { return topFrac; }
     public float getBotW() { return botW; }
@@ -286,6 +296,23 @@ public class MercedesGuidesView extends View {
         // 8) Panel lateral izquierdo Mercedes-Benz PARKTRONIC (auto vista superior + 4 arcos segmentados)
         if (parktronicOn && w >= h * 1.15f) {
             drawParktronicHud(c, w, h, unit, maxRadar);
+        }
+
+        // 9) Cápsula inferior central con ángulo de volante en vivo desde Bus CAN Kia (0x2B0 / MDPS)
+        if (canBadge.length() > 0) {
+            float ts = Math.max(11f, unit * 0.024f);
+            pTxt.setTextSize(ts);
+            float tw = pTxt.measureText(canBadge) + ts * 1.6f;
+            float th = ts * 1.75f;
+            float bx = (w - tw) * 0.5f;
+            float by = h - th - Math.max(10f, unit * 0.024f);
+            tagRect.set(bx, by, bx + tw, by + th);
+            c.drawRoundRect(tagRect, th * 0.45f, th * 0.45f, pTxtBg);
+            pLine.setStrokeWidth(Math.max(1.5f, unit * 0.0032f));
+            pLine.setColor(0xDD34D399);
+            c.drawRoundRect(tagRect, th * 0.45f, th * 0.45f, pLine);
+            pTxt.setColor(0xFF86EFAC);
+            c.drawText(canBadge, tagRect.centerX(), tagRect.centerY() + ts * 0.36f, pTxt);
         }
 
         if (needAnim) kickAnim();
