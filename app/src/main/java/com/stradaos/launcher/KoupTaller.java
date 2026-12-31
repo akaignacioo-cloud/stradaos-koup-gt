@@ -415,10 +415,10 @@ final class KoupTaller {
         gemCard.addView(gBtns);
         out.addView(gemCard, cardLp(s));
 
-        // 1) Cámara de Retroceso con Guías estilo Mercedes-Benz
+        // 1) Cámara de Retroceso con Guías estilo Mercedes-Benz + Parktronic
         LinearLayout camCard = cardBox(ctx, s, 0xFF28C8FF);
-        camCard.addView(tv(ctx, s, "CÁMARA DE RETROCESO · GUÍAS ESTILO MERCEDES-BENZ", 12, 0xFF28C8FF, true));
-        TextView cdesc = tv(ctx, s, "Bandas curvas MBUX/AMG calibrables al ancho del Cerato Koup (1,78 m), marcas a 0,5 m / 1,0 m / 2,0 m, modo noche con brillo al 100 % y espejo horizontal.", 12.5f, Main.SOFT, false);
+        camCard.addView(tv(ctx, s, "CÁMARA FULL HD PRO · GUÍAS MERCEDES MBUX & PARKTRONIC", 12, 0xFF28C8FF, true));
+        TextView cdesc = tv(ctx, s, "Máxima definición del sensor (hasta 1080p, 30 fps, antiparpadeo 50 Hz y realce GPU HD Pro / Noche), guías luminosas MBUX/AMG calibradas al Koup (1,78 m) y sensores PARKTRONIC ópticos de 4 zonas con alerta acústica progresiva.", 12.5f, Main.SOFT, false);
         cdesc.setSingleLine(false);
         cdesc.setPadding(0, px(4, s), 0, px(10, s));
         camCard.addView(cdesc);

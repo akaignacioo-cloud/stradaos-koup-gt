@@ -70,6 +70,7 @@ final class MercedesOverlay {
         try {
             // Capa 1: Guías Mercedes a pantalla completa (totalmente passthrough para toques)
             guidesView = new MercedesGuidesView(app);
+            guidesView.setParktronicEnabled(false);
             WindowManager.LayoutParams glp = new WindowManager.LayoutParams(
                 WindowManager.LayoutParams.MATCH_PARENT,
                 WindowManager.LayoutParams.MATCH_PARENT,
