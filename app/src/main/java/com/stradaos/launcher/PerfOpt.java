@@ -74,6 +74,22 @@ final class PerfOpt {
     /** Intervalo mínimo de refresco de la aguja del velocímetro (ms): 33 ms en modo fluido, 16 ms en calidad. */
     static int gaugeFrameMs() { return lowPerf ? 33 : 16; }
 
+    /** Libera cachés pesadas del launcher antes de abrir Android Auto (ZLink/TLink/HUR) para máxima fluidez. */
+    static void boostForAndroidAuto(Context ctx) {
+        try { LiveMapView.trimMemory(80); } catch (Throwable ignored) { }
+        try { CarPhoto.clearCache(); } catch (Throwable ignored) { }
+        try {
+            ActivityManager am = (ActivityManager) ctx.getSystemService(Context.ACTIVITY_SERVICE);
+            if (am != null) {
+                // Liberar apps espejo en conflicto que suelen competir por el USB / RAM con Android Auto
+                String[] hogs = {"net.easyconn", "com.carbit.carlink", "com.carbit.link", "com.paplink.carlink"};
+                for (String pkg : hogs) {
+                    try { am.killBackgroundProcesses(pkg); } catch (Throwable ignored) { }
+                }
+            }
+        } catch (Throwable ignored) { }
+    }
+
     /** Resumen legible para Ajustes -> Sistema. */
     static String summary(SharedPreferences prefs) {
         String m = prefs.getString("perf_mode", MODE_AUTO);

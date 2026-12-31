@@ -4895,7 +4895,8 @@ public class Main extends Activity {
         {"music", "Música", "music_note"}, {"nav", "Navegación", "map"}, {"aa", "Android Auto", "navigation"},
         {"carplay", "CarPlay", "phone_iphone"}, {"web", "Navegador web", "public"}, {"files", "Archivos", "folder"},
         {"nav_home", "Ir a Casa", "location_on"}, {"nav_work", "Ir a Trabajo", "directions_car"},
-        {"obd", "Vehículo (OBD-II)", "car_repair"}, {"koup_taller", "Taller Koup", "build"}, {"phone", "Celular", "phone_android"},
+        {"obd", "Vehículo (OBD-II)", "car_repair"}, {"koup_taller", "Taller Koup", "build"},
+        {"cam_mercedes", "Cámara Mercedes", "photo_camera"}, {"cam_overlay", "Guías Mercedes", "directions_car"}, {"phone", "Celular", "phone_android"},
         {"settings", "Ajustes", "settings"}, {"strada", "Ajustes de StradaOS", "settings"}, {"apps", "Apps", "apps"},
     };
 
@@ -5455,11 +5456,34 @@ public class Main extends Activity {
     private float kgLeftW, kgMidX, kgMidY, kgMidW, kgMidH, kgRightX, kgRightW, kgWxY, kgWxH, kgMusY, kgMusH, kgObdY, kgObdH;
     private TextView koupObdTitle, koupObd1, koupObd2, koupObd3, koupObdL1, koupObdL2, koupObdL3;
 
+    private void openMercedesCam() {
+        try {
+            startActivity(new Intent(this, MercedesCam.class));
+        } catch (Throwable e) {
+            toast("No se pudo abrir la Cámara Mercedes");
+        }
+    }
+
+    private void openFactoryCamWithGuides() {
+        if (MercedesOverlay.isShowing()) {
+            MercedesOverlay.hide();
+            toast("Guías Mercedes desactivadas");
+            return;
+        }
+        if (MercedesOverlay.show(this)) {
+            toast("Guías Mercedes activas · Abriendo cámara");
+            openSlot(2);
+        }
+    }
+
     private void openKoupTaller() {
         KoupTaller.show(this, uiS > 0 ? uiS : s, dlg(), new KoupTaller.Host() {
             public void openObdPanel() { openVehiclePanel(); }
             public void openObdSettings() { settingsSub = "obd"; showSettings(C_VEHICLE); }
             public void openMaintSettings() { settingsSub = null; showSettings(C_MAINT); }
+            public void openMercedesCam() { Main.this.openMercedesCam(); }
+            public void openFactoryCamWithGuides() { Main.this.openFactoryCamWithGuides(); }
+            public void openAndroidAutoBoosted() { openAndroidAuto(); }
         });
     }
 
@@ -5559,6 +5583,25 @@ public class Main extends Activity {
         right.setGravity(Gravity.RIGHT | Gravity.CENTER_VERTICAL);
         wifiIc = null; btIc = null;
         addCarData(right);
+
+        // Botón rápido «Cámara» (toque: Cámara Mercedes · mantener: Guías sobre cámara de fábrica)
+        LinearLayout camPill = new LinearLayout(this);
+        camPill.setGravity(Gravity.CENTER_VERTICAL);
+        GradientDrawable cbg = round(LIGHT ? 0xE6FFFFFF : 0xCC121922, 16);
+        cbg.setStroke(Math.max(1, (int) s), 0x8828C8FF);
+        camPill.setBackground(cbg);
+        camPill.setPadding((int) (9 * s), (int) (5 * s), (int) (11 * s), (int) (5 * s));
+        ImageView cic = icon("photo_camera", 15);
+        cic.setColorFilter(0xFF28C8FF);
+        camPill.addView(cic, new LinearLayout.LayoutParams((int) (15 * s), (int) (15 * s)));
+        TextView clbl = tv("Cámara", 12, TEXT, true);
+        clbl.setPadding((int) (5 * s), 0, 0, 0);
+        camPill.addView(clbl);
+        camPill.setOnClickListener(new View.OnClickListener() { public void onClick(View v) { openMercedesCam(); } });
+        camPill.setOnLongClickListener(new View.OnLongClickListener() { public boolean onLongClick(View v) { openFactoryCamWithGuides(); return true; } });
+        LinearLayout.LayoutParams clp2 = new LinearLayout.LayoutParams(-2, (int) (32 * s));
+        clp2.rightMargin = (int) (6 * s);
+        right.addView(camPill, clp2);
 
         // Botón rápido «Taller Koup» en la barra superior
         LinearLayout tallerPill = new LinearLayout(this);
@@ -15098,6 +15141,8 @@ public class Main extends Activity {
         else if ("nav_work".equals(id)) navigateSavedSlot("nav_work", "Trabajo");
         else if ("obd".equals(id)) openVehiclePanel();
         else if ("koup_taller".equals(id)) openKoupTaller();
+        else if ("cam_mercedes".equals(id)) openMercedesCam();
+        else if ("cam_overlay".equals(id)) openFactoryCamWithGuides();
         else if ("phone".equals(id)) openPhonePanel();
         else openDrawer();
     }
@@ -19424,6 +19469,10 @@ public class Main extends Activity {
         LinearLayout tk = section(body, "Taller Koup (Kia Cerato Koup 2015)");
         rowIc(tk, "build", "Abrir Taller Koup sin internet", "Ficha técnica Nu 2.0 MPI, capacidades de fluidos, cajas de fusibles (7-62..7-70) y códigos Kia G4NA", "Abrir",
             new Runnable() { public void run() { openKoupTaller(); } });
+        rowIc(tk, "photo_camera", "Cámara de retroceso · Guías Mercedes", "Visor con brillo nocturno al 100 %, espejo horizontal y guías curvas MBUX/AMG calibrables", "Abrir",
+            new Runnable() { public void run() { openMercedesCam(); } });
+        rowIc(tk, "directions_car", "Guías Mercedes sobre cámara de fábrica", "Superpone las guías curvas sobre la app de cámara de la radio (requiere permiso de capa flotante)",
+            MercedesOverlay.isShowing() ? "Activas" : "Activar", new Runnable() { public void run() { openFactoryCamWithGuides(); } });
         LinearLayout mt = section(body, "Mantenimientos");
         row(mt, "Aceite, filtros, SOAT y más", "Ahora están en su propia sección", null, new Runnable() { public void run() { showSettings(C_MAINT); } });
     }
@@ -22322,6 +22371,9 @@ public class Main extends Activity {
     }
 
     private void openAndroidAuto() {
+        // Optimizar pantalla y liberar RAM del mapa/fotos/apps espejo antes de lanzar Android Auto
+        PerfOpt.boostForAndroidAuto(this);
+        iconCache.clear();
         if (launchSaved("aa")) return;
         String chosen = prefs.getString("conn_app", null);
         if (chosen != null && launchPkg(chosen)) return;

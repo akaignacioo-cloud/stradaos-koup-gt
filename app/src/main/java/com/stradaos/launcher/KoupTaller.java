@@ -37,6 +37,9 @@ final class KoupTaller {
         void openObdPanel();
         void openObdSettings();
         void openMaintSettings();
+        void openMercedesCam();
+        void openFactoryCamWithGuides();
+        void openAndroidAutoBoosted();
     }
 
     // ── Datos oficiales del manual Kia Cerato Koup 2015 (2.0 MPI 6MT) ──
@@ -145,8 +148,8 @@ final class KoupTaller {
         head.addView(closeBtn, new LinearLayout.LayoutParams(px(42, s), px(36, s)));
         root.addView(head);
 
-        // ── Barra de 4 pestañas táctiles ──
-        final String[] tabNames = {"Ficha y Fluidos", "Fusibles Interior", "Fusibles Motor", "OBD-II Kia"};
+        // ── Barra de 5 pestañas táctiles ──
+        final String[] tabNames = {"Ficha y Fluidos", "Fusibles Int.", "Fusibles Motor", "OBD-II Kia", "Cámara / AA"};
         final TextView[] tabViews = new TextView[tabNames.length];
         LinearLayout tabBar = new LinearLayout(ctx);
         tabBar.setOrientation(LinearLayout.HORIZONTAL);
@@ -179,22 +182,23 @@ final class KoupTaller {
                     tabViews[i].setBackground(round(active ? Main.RED : Main.BTN, 10, s, 0));
                     tabViews[i].setTextColor(active ? Color.WHITE : Main.SOFT);
                 }
-                search.setVisibility(curTab[0] == 0 ? View.GONE : View.VISIBLE);
+                search.setVisibility((curTab[0] == 0 || curTab[0] == 4) ? View.GONE : View.VISIBLE);
                 String q = search.getText() != null ? search.getText().toString().trim().toLowerCase(Locale.US) : "";
                 content.removeAllViews();
                 if (curTab[0] == 0) renderSpecs(ctx, s, content);
                 else if (curTab[0] == 1) renderFuses(ctx, s, content, "Caja interior (lado conductor · págs. 7-62 a 7-65)", FUSES_INTERIOR, q);
                 else if (curTab[0] == 2) renderFuses(ctx, s, content, "Caja motor y subcaja PCB Nu 2.0 MPI (págs. 7-66 a 7-70)", FUSES_ENGINE, q);
-                else renderObd(ctx, s, content, q, ref, host);
+                else if (curTab[0] == 3) renderObd(ctx, s, content, q, ref, host);
+                else renderCamAndAa(ctx, s, content, ref, host);
                 scroll.scrollTo(0, 0);
             }
         };
 
         for (int i = 0; i < tabNames.length; i++) {
             final int idx = i;
-            TextView tb = tv(ctx, s, tabNames[i], 13, Main.SOFT, true);
+            TextView tb = tv(ctx, s, tabNames[i], 12.5f, Main.SOFT, true);
             tb.setGravity(Gravity.CENTER);
-            tb.setPadding(px(8, s), px(9, s), px(8, s), px(9, s));
+            tb.setPadding(px(6, s), px(9, s), px(6, s), px(9, s));
             tb.setOnClickListener(new View.OnClickListener() {
                 public void onClick(View v) {
                     if (curTab[0] != idx) {
@@ -205,7 +209,7 @@ final class KoupTaller {
                 }
             });
             LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(0, -2, 1f);
-            if (i > 0) lp.leftMargin = px(6, s);
+            if (i > 0) lp.leftMargin = px(5, s);
             tabBar.addView(tb, lp);
             tabViews[i] = tb;
         }
@@ -362,6 +366,71 @@ final class KoupTaller {
         if (shown == 0) {
             out.addView(tv(ctx, s, "Sin coincidencias para «" + q + "».", 13, Main.MUTED, false));
         }
+    }
+
+    private static void renderCamAndAa(final Context ctx, float s, LinearLayout out, final AlertDialog[] ref, final Host host) {
+        // 1) Cámara de Retroceso con Guías estilo Mercedes-Benz
+        LinearLayout camCard = cardBox(ctx, s, 0xFF28C8FF);
+        camCard.addView(tv(ctx, s, "CÁMARA DE RETROCESO · GUÍAS ESTILO MERCEDES-BENZ", 12, 0xFF28C8FF, true));
+        TextView cdesc = tv(ctx, s, "Bandas curvas MBUX/AMG calibrables al ancho del Cerato Koup (1,78 m), marcas a 0,5 m / 1,0 m / 2,0 m, modo noche con brillo al 100 % y espejo horizontal.", 12.5f, Main.SOFT, false);
+        cdesc.setSingleLine(false);
+        cdesc.setPadding(0, px(4, s), 0, px(10, s));
+        camCard.addView(cdesc);
+
+        LinearLayout camBtns = new LinearLayout(ctx);
+        TextView bCam = pillBtn(ctx, s, "Abrir Cámara Mercedes", Main.RED, Color.WHITE);
+        bCam.setOnClickListener(new View.OnClickListener() {
+            public void onClick(View v) {
+                if (ref[0] != null) try { ref[0].dismiss(); } catch (Throwable ignored) { }
+                if (host != null) host.openMercedesCam();
+            }
+        });
+        camBtns.addView(bCam, new LinearLayout.LayoutParams(-2, px(38, s)));
+
+        final boolean ovOn = MercedesOverlay.isShowing();
+        TextView bOv = pillBtn(ctx, s, ovOn ? "Quitar Guías Flotantes" : "Guías sobre cámara de fábrica", ovOn ? 0xFF2DBE6C : Main.BTN, ovOn ? Color.WHITE : Main.TEXT);
+        bOv.setOnClickListener(new View.OnClickListener() {
+            public void onClick(View v) {
+                if (ref[0] != null) try { ref[0].dismiss(); } catch (Throwable ignored) { }
+                if (host != null) host.openFactoryCamWithGuides();
+            }
+        });
+        LinearLayout.LayoutParams olp = new LinearLayout.LayoutParams(-2, px(38, s));
+        olp.leftMargin = px(8, s);
+        camBtns.addView(bOv, olp);
+        camCard.addView(camBtns);
+
+        TextView cnote = tv(ctx, s, "Consejo real de calidad: si tu cámara se ve borrosa de noche, entra al menú de fábrica de la radio (Ajustes de coche → Reversa) y revisa si soporta señal AHD 720p/1080p en vez de CVBS. Si la radio corta Android por chip MCU al poner R, las guías automáticas al girar el volante requieren caja CANBUS compatible con Kia YD.", 11.5f, Main.MUTED, false);
+        cnote.setSingleLine(false);
+        cnote.setPadding(0, px(8, s), 0, 0);
+        camCard.addView(cnote);
+        out.addView(camCard, cardLp(s));
+
+        // 2) Optimizar Android Auto en esta pantalla
+        LinearLayout aaCard = cardBox(ctx, s, Main.RED);
+        aaCard.addView(tv(ctx, s, "OPTIMIZAR PANTALLA DE ANDROID AUTO", 12, Main.RED, true));
+        TextView adesc = tv(ctx, s, "Al abrir Android Auto desde aquí, StradaOS Koup GT limpia las cachés del mapa y fotos y cierra apps espejo en conflicto (EasyConnection/CarbitLink) para darle el máximo de RAM libre a ZLink / TLink / Open Headunit.", 12.5f, Main.SOFT, false);
+        adesc.setSingleLine(false);
+        adesc.setPadding(0, px(4, s), 0, px(10, s));
+        aaCard.addView(adesc);
+
+        TextView bAa = pillBtn(ctx, s, "Abrir Android Auto (Boost RAM)", Main.RED, Color.WHITE);
+        bAa.setOnClickListener(new View.OnClickListener() {
+            public void onClick(View v) {
+                if (ref[0] != null) try { ref[0].dismiss(); } catch (Throwable ignored) { }
+                if (host != null) host.openAndroidAutoBoosted();
+            }
+        });
+        aaCard.addView(bAa, new LinearLayout.LayoutParams(-2, px(38, s)));
+
+        TextView atips = tv(ctx, s, "3 ajustes en tu celular para que Android Auto vuele y se vea nítido:\n"
+            + "1) En el celular: Ajustes → Android Auto → toca 10 veces «Versión» para activar Modo Desarrollador → Resolución de video → elige 720p (más fluido) o 1080p (si tu pantalla es HD).\n"
+            + "2) En Android Auto (celular) → Batería → «Sin restricciones» para evitar cortes en Waze/Spotify.\n"
+            + "3) Si usas cable USB, usa un cable corto (<= 1 m) de datos de buena calidad.", 11.5f, Main.MUTED, false);
+        atips.setSingleLine(false);
+        atips.setPadding(0, px(8, s), 0, 0);
+        aaCard.addView(atips);
+        out.addView(aaCard, cardLp(s));
     }
 
     private static boolean matches(String q, String[] fields) {
