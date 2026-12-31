@@ -4,7 +4,10 @@ plugins {
 
 // Firma de release: se toma de variables de entorno (GitHub Actions). Sin ellas, el APK de release
 // queda sin firmar (así lo necesita F-Droid, que firma con su propia clave).
-def ksPath = System.getenv('STRADAOS_KEYSTORE')
+def ksPath = System.getenv('STRADAOS_KEYSTORE') ?: System.getenv('KOUP_KEYSTORE')
+def ksPass = System.getenv('STRADAOS_KEYSTORE_PASSWORD') ?: System.getenv('KOUP_KEYSTORE_PASSWORD')
+def ksAlias = System.getenv('STRADAOS_KEY_ALIAS') ?: System.getenv('KOUP_KEY_ALIAS')
+def ksKeyPass = System.getenv('STRADAOS_KEY_PASSWORD') ?: System.getenv('KOUP_KEY_PASSWORD')
 
 // Versión de Google Play: se compila SOLO con -Pplay (play.yml: bundleRelease -Pplay para Play, assembleDebug -Pplay para la
 // «StradaOS Play Prueba»). Sin -Pplay todo queda exactamente como antes: GitHub, F-Droid y todos los workflows no cambian.
@@ -32,23 +35,23 @@ android {
     compileSdk play ? 36 : 35
 
     defaultConfig {
-        applicationId 'com.stradaos.launcher'
+        applicationId 'com.stradaos.launcher.koupgt'
         // Android 4.1+: el objetivo del proyecto es revivir pantallas de carro antiguas.
         minSdk play ? 23 : 16
         // 28 a propósito: mantiene el comportamiento probado en pantallas viejas y nuevas (Play exige 36).
         targetSdk play ? 36 : 28
         versionCode 101
-        versionName '2.61.0'
-        manifestPlaceholders = [appLabel: 'StradaOS']
+        versionName '2.61.0-koup-gt'
+        manifestPlaceholders = [appLabel: 'StradaOS Koup GT']
     }
 
     signingConfigs {
         if (ksPath) {
             release {
                 storeFile file(ksPath)
-                storePassword System.getenv('STRADAOS_KEYSTORE_PASSWORD')
-                keyAlias System.getenv('STRADAOS_KEY_ALIAS')
-                keyPassword System.getenv('STRADAOS_KEY_PASSWORD')
+                storePassword ksPass
+                keyAlias ksAlias
+                keyPassword ksKeyPass
                 enableV1Signing true   // Android 4.x solo entiende la firma v1
                 enableV2Signing true
             }
@@ -65,7 +68,7 @@ android {
         debug {
             applicationIdSuffix '.debug'
             versionNameSuffix '-prueba'
-            manifestPlaceholders = [appLabel: play ? 'StradaOS Play Prueba' : 'StradaOS Prueba']
+            manifestPlaceholders = [appLabel: play ? 'StradaOS Play Prueba' : 'StradaOS Koup GT Prueba']
             if (ksPath) signingConfig signingConfigs.release
         }
     }
@@ -99,7 +102,7 @@ android {
 
     applicationVariants.configureEach { variant ->
         variant.outputs.configureEach {
-            outputFileName = play ? "StradaOS-Play-${variant.versionName}.apk" : "StradaOS-${variant.versionName}.apk"
+            outputFileName = variant.buildType.name == 'release' ? "StradaOS-KoupGT-2.61.0.apk" : "StradaOS-KoupGT-${variant.versionName}.apk"
         }
     }
 }

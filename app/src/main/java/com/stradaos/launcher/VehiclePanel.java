@@ -254,12 +254,13 @@ class VehiclePanel extends FrameLayout implements Obd.Listener {
         host.onClosed();
     }
 
-    /** Foto del inicio en 1/6 de resolución y difuminada (tres pasadas de caja ≈ gaussiano). */
+    /** Foto del inicio en baja resolución y difuminada (más ligera en pantallas modestas). */
     private void takeShot() {
         View b = host.backdrop();
         if (b == null || b.getWidth() <= 0) return;
         try {
-            int f = 6;
+            boolean fast = PerfOpt.lowPerf;
+            int f = fast ? 8 : 6;
             int w = Math.max(1, b.getWidth() / f), h = Math.max(1, b.getHeight() / f);
             Bitmap bm = Bitmap.createBitmap(w, h, Bitmap.Config.ARGB_8888);
             Canvas cv = new Canvas(bm);
@@ -269,9 +270,9 @@ class VehiclePanel extends FrameLayout implements Obd.Listener {
             int vis = getVisibility();
             if (b != this) setVisibility(INVISIBLE);
             try { b.draw(cv); } finally { setVisibility(vis); }
-            boxBlur(bm, 3);
-            boxBlur(bm, 3);
-            boxBlur(bm, 3);
+            boxBlur(bm, fast ? 2 : 3);
+            boxBlur(bm, fast ? 2 : 3);
+            if (!fast) boxBlur(bm, 3);
             shot = bm;
             blur.setImageBitmap(bm);
         } catch (Throwable t) {

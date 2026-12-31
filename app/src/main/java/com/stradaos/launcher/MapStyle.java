@@ -127,7 +127,8 @@ final class MapStyle {
     static Bitmap apply(Bitmap src, boolean light, int bright) {
         ColorMatrix m = filter(light, bright);
         if (m == null || src == null) return src;
-        Bitmap out = Bitmap.createBitmap(src.getWidth(), src.getHeight(), Bitmap.Config.ARGB_8888);
+        Bitmap.Config cfg = PerfOpt.lowPerf ? Bitmap.Config.RGB_565 : Bitmap.Config.ARGB_8888;
+        Bitmap out = Bitmap.createBitmap(src.getWidth(), src.getHeight(), cfg);
         Paint pt = new Paint(Paint.FILTER_BITMAP_FLAG);
         pt.setColorFilter(new ColorMatrixColorFilter(m));
         new Canvas(out).drawBitmap(src, 0, 0, pt);

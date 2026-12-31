@@ -281,24 +281,56 @@ public class CarPhoto {
         return out;
     }
 
+    private static Bitmap cachedCar;
+    private static long cachedMtime = -1;
+
+    public static synchronized void clearCache() {
+        cachedCar = null;
+        cachedMtime = -1;
+    }
+
     public static boolean save(Context ctx, Bitmap b) {
         try {
-            FileOutputStream os = new FileOutputStream(new File(ctx.getFilesDir(), FILE));
+            File f = new File(ctx.getFilesDir(), FILE);
+            FileOutputStream os = new FileOutputStream(f);
             b.compress(Bitmap.CompressFormat.PNG, 100, os);
             os.close();
+            synchronized (CarPhoto.class) {
+                cachedCar = b;
+                cachedMtime = f.lastModified();
+            }
             return true;
         } catch (Throwable e) {
             return false;
         }
     }
 
-    public static Bitmap load(Context ctx) {
+    public static synchronized Bitmap load(Context ctx) {
         File f = new File(ctx.getFilesDir(), FILE);
-        if (!f.exists()) return null;
-        try { return BitmapFactory.decodeFile(f.getAbsolutePath()); } catch (Throwable e) { return null; }
+        if (!f.exists()) { cachedCar = null; cachedMtime = -1; return null; }
+        long mt = f.lastModified();
+        if (cachedCar != null && !cachedCar.isRecycled() && mt == cachedMtime) return cachedCar;
+        try {
+            BitmapFactory.Options b = new BitmapFactory.Options();
+            b.inJustDecodeBounds = true;
+            BitmapFactory.decodeFile(f.getAbsolutePath(), b);
+            int sample = 1;
+            int lim = PerfOpt.lowPerf ? 720 : MAX;
+            while (b.outWidth / sample > lim * 2 || b.outHeight / sample > lim * 2) sample *= 2;
+            BitmapFactory.Options o = new BitmapFactory.Options();
+            o.inSampleSize = sample;
+            o.inPreferredConfig = Bitmap.Config.ARGB_8888;
+            Bitmap bmp = BitmapFactory.decodeFile(f.getAbsolutePath(), o);
+            cachedCar = bmp;
+            cachedMtime = mt;
+            return bmp;
+        } catch (Throwable e) {
+            return null;
+        }
     }
 
     public static void delete(Context ctx) {
         new File(ctx.getFilesDir(), FILE).delete();
+        clearCache();
     }
 }

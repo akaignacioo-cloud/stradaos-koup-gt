@@ -82,3 +82,16 @@ P2096	1	El sensor de oxígeno trasero ve mezcla pobre después del catalizador.	
 P2097	1	El sensor de oxígeno trasero ve mezcla rica después del catalizador.	Revisa sensores de oxígeno y el catalizador.
 P2187	2	Mezcla pobre en ralentí.	Suele ser una fuga de vacío. Revisa mangueras y la válvula PCV.
 P2188	2	Mezcla rica en ralentí.	Revisa inyectores y la válvula de purga del EVAP.
+# Códigos específicos y frecuentes en Kia Cerato Koup 2015 (Nu 2.0 MPI G4NA · SIM2K-241)
+P0076	2	Circuito bajo en solenoide de admisión variable (VIS · Nu 2.0 MPI).	Revisa fusible SENSOR 2 (10A, subcaja PCB motor pág. 7-70) y conector del solenoide VIS tras el múltiple de admisión.
+P0444	1	Circuito abierto en válvula solenoide de purga EVAP.	Revisa fusible SENSOR 2 (10A, pág. 7-70) y la bobina de la válvula EVAP (~20–30 ohmios). Se puede seguir manejando.
+P0504	2	Correlación interruptor de pedal de freno A / B (común en Kia YD).	Desactiva Control Crucero y enciende ESC. Revisa fusible INTERRUPTOR FRENO (10A, interior pág. 7-65) y la goma tope o switch del pedal.
+P2101	3	Rango/rendimiento del motor de mariposa electrónica (ETC · Nu 2.0 MPI).	Revisa hollín en la mariposa (motor apagado), fusible ECU 4 (15A, motor pág. 7-70) y conector de 6 pines. Limpia y reaprende ralentí.
+P2138	3	Correlación de sensores del pedal acelerador (APP1 / APP2).	Revisa humedad o pines en el conector del pedal. Si usas módulo tipo PedalBox, desconéctalo primero. Revisa fusibles ECU 4 (15A) y ECU 2 (10A).
+C1102	1	Voltaje bajo de batería registrado en módulo ABS / ESC (Kia).	Casi siempre ocurre tras un arranque con batería débil. Verifica >= 12,4 V en reposo, >= 13,8 V cargando y fusible ABS 3 (10A, motor pág. 7-67).
+C1604	1	Subtensión o historial de energía en dirección eléctrica MDPS (Kia).	Revisa estado de batería, bornes limpios y fusible interior MDPS (7,5A, pág. 7-64).
+B1208	1	Potenciómetro compuerta de mezcla temperatura A/C (climatizador FATC Kia).	Prueba subir y bajar temperatura a tope; revisa batería y fusible interior A/A (7,5A, pág. 7-63).
+B1242	1	Actuador compuerta de distribución de aire A/C (climatizador FATC Kia).	Revisa filtro de polen tras la guantera (hojas) y fusible interior A/A (7,5A, pág. 7-63).
+B1603	1	Error de comunicación / subtensión en red CAN de carrocería (BCM Kia).	Suele aparecer tras baja de batería. Revisa fusibles interiores MEMORIA (7,5A) y MÓDULO 1 (10A) en págs. 7-63 y 7-64.
+U1112	1	Comunicación LIN / subtensión del sensor inteligente de batería (IBS Kia).	Verifica apriete del borne negativo de batería, conector chico del sensor IBS y fusible interior MEMORIA (7,5A, pág. 7-64).
+

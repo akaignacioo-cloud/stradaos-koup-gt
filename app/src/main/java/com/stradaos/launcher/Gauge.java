@@ -44,6 +44,13 @@ public class Gauge extends View {
     /** Cuentarrevoluciones chico al lado (solo con RPM del escáner y la opción encendida). */
     private final Tach tach = new Tach();
 
+    // Caché del dial estático (aro, pista vacía, marcas y números) + gradiente reutilizable: evita alocaciones a 60 fps
+    private android.graphics.Bitmap dialCache;
+    private String dialKey = "";
+    private SweepGradient cachedSg;
+    private float cachedSgSweep = -1f, cachedSgCx = -1f, cachedSgCy = -1f;
+    private int cachedSgAccent = 0;
+
     public Gauge(Context c, float scale) {
         super(c);
         k = scale;
@@ -63,6 +70,7 @@ public class Gauge extends View {
         this.accent = accent;
         this.ring = ring;
         this.soft = soft;
+        dialKey = "";
         invalidate();
     }
 
@@ -71,6 +79,7 @@ public class Gauge extends View {
         unit = mph ? "mph" : "km/h";
         max = mph ? 120 : 200;
         step = 20;
+        dialKey = "";
         invalidate();
     }
 
@@ -78,14 +87,19 @@ public class Gauge extends View {
     public void setNumber(boolean show) { number = show; invalidate(); }
 
     /** Versión chica (sobre el mapa): menos números y trazos más finos. */
-    public void setSmall(boolean v) { small = v; invalidate(); }
+    public void setSmall(boolean v) { small = v; dialKey = ""; invalidate(); }
 
     private boolean compact;
     /** Pegado arriba, sin la prolongación del aro (tarjeta del vehículo, 2.20.1). */
-    public void setCompact(boolean v) { compact = v; invalidate(); }
+    public void setCompact(boolean v) { compact = v; dialKey = ""; invalidate(); }
+
+    private void scheduleNextFrame() {
+        if (PerfOpt.lowPerf) postInvalidateDelayed(PerfOpt.gaugeFrameMs());
+        else postInvalidateOnAnimation();
+    }
 
     /** RPM del escáner para el cuentarrevoluciones chico; NaN lo esconde. */
-    public void setRpm(float rpm) { if (tach.set(rpm)) postInvalidateOnAnimation(); }
+    public void setRpm(float rpm) { if (tach.set(rpm)) scheduleNextFrame(); }
 
     /** Velocidad ya en la unidad elegida. Sin GPS la aguja vuelve a cero y el número muestra «--». */
     public void setSpeed(float v, boolean hasFix) {
@@ -94,78 +108,50 @@ public class Gauge extends View {
         if (t == target) { if (!hasFix) invalidate(); return; }
         target = t;
         if (last == 0) last = SystemClock.uptimeMillis() - 16;
-        postInvalidateOnAnimation();
+        scheduleNextFrame();
     }
 
     @Override
-    protected void onDraw(Canvas c) {
-        // ── animación: acercamiento exponencial, independiente de los fotogramas por segundo ──
-        long now = SystemClock.uptimeMillis();
-        if (last != 0) {
-            float dt = Math.min(0.1f, Math.max(0f, (now - last) / 1000f));
-            val += (target - val) * (1f - (float) Math.exp(-dt / TAU));
-            if (Math.abs(target - val) < 0.04f) { val = target; last = 0; }
-            else { last = now; postInvalidateOnAnimation(); }
-        }
+    protected void onDetachedFromWindow() {
+        super.onDetachedFromWindow();
+        if (dialCache != null) { dialCache.recycle(); dialCache = null; dialKey = ""; }
+        cachedSg = null;
+    }
 
-        if (tach.step()) postInvalidateOnAnimation();
-        float W = getWidth(), h = getHeight(), w = W;
-        // con el cuentarrevoluciones: va a la izquierda y el velocímetro se corre a la derecha, sin taparse. Si sobra
-        // ancho, al costado; si es cuadrado, el velocímetro se achica y el cuentarrevoluciones queda abajo a la izquierda
-        float tr = 0, tchX = 0, tchY = 0, off = 0;
-        boolean side = false;
-        if (tach.visible()) {
-            side = W > h * 1.3f;
-            if (side) { tr = Math.min(h * 0.34f, W * 0.16f); off = tr * 2.3f; }
-            else { tr = Math.min(W, h) * 0.19f; off = tr * 1.7f; tchX = tr * 1.02f; tchY = h - tr * 1.02f; }
-            w = W - off;
+    private void ensureDialCache(int W, int H, float cx, float cy, float r) {
+        String key = W + "x" + H + ":" + Math.round(cx) + ":" + Math.round(cy) + ":" + Math.round(r * 10)
+            + ":" + ring + ":" + soft + ":" + max + ":" + small + ":" + compact;
+        if (dialCache != null && !dialCache.isRecycled() && key.equals(dialKey)) return;
+        if (dialCache != null) { dialCache.recycle(); dialCache = null; }
+        if (W <= 0 || H <= 0) return;
+        try {
+            dialCache = android.graphics.Bitmap.createBitmap(W, H, android.graphics.Bitmap.Config.ARGB_8888);
+            Canvas dc = new Canvas(dialCache);
+            drawStaticDial(dc, cx, cy, r);
+            dialKey = key;
+        } catch (Throwable e) {
+            dialCache = null;
+            dialKey = "";
         }
-        float r, cx = off + w / 2f, cy;
-        if (compact) {
-            // tarjeta del vehículo: pegado arriba y sin la prolongación del aro, para que quepa lo más grande posible
-            r = Math.min(w / 2f * 0.97f, (h - 2) / 1.56f);
-            cy = r * 1.03f + 1;
-        } else {
-            r = Math.min(w, h) / 2f * 0.96f;
-            cy = h / 2f + r * 0.04f;
-        }
-        float frac = Math.max(0, Math.min(1, val / max));
-        float sweepNow = SWEEP * frac;
+    }
 
-        // aro exterior (abierto abajo, como el del diseño)
+    private void drawStaticDial(Canvas c, float cx, float cy, float r) {
+        // aro exterior (abierto abajo)
         pRing.setColor(ring);
         pRing.setStrokeWidth(Math.max(1.5f, r * 0.03f));
         rect.set(cx - r, cy - r, cx + r, cy + r);
         if (compact) c.drawArc(rect, START, SWEEP, false, pRing);
         else c.drawArc(rect, START - 22, SWEEP + 44, false, pRing);
 
-        // relleno: más transparente al inicio y más intenso junto a la aguja
+        // pista vacía muy tenue para que se vea el recorrido
         float rb = r * 0.77f, bw = r * 0.30f;
         rect.set(cx - rb, cy - rb, cx + rb, cy + rb);
         pFill.setStrokeWidth(bw);
-        // pista vacía muy tenue para que se vea el recorrido
         pFill.setShader(null);
         pFill.setColor((ring & 0x00FFFFFF) | 0x10000000);
         c.drawArc(rect, START, SWEEP, false, pFill);
-        if (sweepNow > 0.6f) {
-            float f = sweepNow / 360f;
-            int a0 = (accent & 0x00FFFFFF) | 0x10000000, a1 = (accent & 0x00FFFFFF) | 0x80000000, a2 = (accent & 0x00FFFFFF) | 0xF2000000;
-            SweepGradient sg = new SweepGradient(cx, cy, new int[]{a0, a1, a2, a2}, new float[]{0f, f * 0.55f, f, 1f});
-            rot.setRotate(START, cx, cy);
-            sg.setLocalMatrix(rot);
-            pFill.setColor(0xFF000000);   // opaco: el color de la pista (casi transparente) atenuaba el degradado
-            pFill.setShader(sg);
-            c.drawArc(rect, START, sweepNow, false, pFill);
-            pFill.setShader(null);
-            // borde exterior encendido
-            float re = r * 0.925f;
-            rect.set(cx - re, cy - re, cx + re, cy + re);
-            pEdge.setColor(accent);
-            pEdge.setStrokeWidth(Math.max(1.5f, r * 0.022f));
-            c.drawArc(rect, START, sweepNow, false, pEdge);
-        }
 
-        // marcas y números
+        // marcas y números (precalculados una sola vez)
         int n = Math.round(max / (step / 2));
         float labelEvery = small ? step * 2 : step;
         pNum.setColor(soft);
@@ -185,6 +171,73 @@ public class Gauge extends View {
                 c.drawText(String.valueOf(Math.round(v)), cx + cs * rl, ty, pNum);
             }
         }
+    }
+
+    @Override
+    protected void onDraw(Canvas c) {
+        // ── animación: acercamiento exponencial, independiente de los fotogramas por segundo ──
+        long now = SystemClock.uptimeMillis();
+        if (last != 0) {
+            float dt = Math.min(0.1f, Math.max(0f, (now - last) / 1000f));
+            val += (target - val) * (1f - (float) Math.exp(-dt / TAU));
+            if (Math.abs(target - val) < 0.04f) { val = target; last = 0; }
+            else { last = now; scheduleNextFrame(); }
+        }
+
+        if (tach.step()) scheduleNextFrame();
+        float W = getWidth(), h = getHeight(), w = W;
+        float tr = 0, tchX = 0, tchY = 0, off = 0;
+        boolean side = false;
+        if (tach.visible()) {
+            side = W > h * 1.3f;
+            if (side) { tr = Math.min(h * 0.34f, W * 0.16f); off = tr * 2.3f; }
+            else { tr = Math.min(W, h) * 0.19f; off = tr * 1.7f; tchX = tr * 1.02f; tchY = h - tr * 1.02f; }
+            w = W - off;
+        }
+        float r, cx = off + w / 2f, cy;
+        if (compact) {
+            r = Math.min(w / 2f * 0.97f, (h - 2) / 1.56f);
+            cy = r * 1.03f + 1;
+        } else {
+            r = Math.min(w, h) / 2f * 0.96f;
+            cy = h / 2f + r * 0.04f;
+        }
+        float frac = Math.max(0, Math.min(1, val / max));
+        float sweepNow = SWEEP * frac;
+
+        // relleno activo detrás de las marcas
+        if (sweepNow > 0.6f) {
+            float rb = r * 0.77f, bw = r * 0.30f;
+            rect.set(cx - rb, cy - rb, cx + rb, cy + rb);
+            pFill.setStrokeWidth(bw);
+            if (cachedSg == null || cachedSgAccent != accent || Math.abs(sweepNow - cachedSgSweep) >= 0.8f
+                    || Math.abs(cx - cachedSgCx) > 0.5f || Math.abs(cy - cachedSgCy) > 0.5f) {
+                float f = sweepNow / 360f;
+                int a0 = (accent & 0x00FFFFFF) | 0x10000000, a1 = (accent & 0x00FFFFFF) | 0x80000000, a2 = (accent & 0x00FFFFFF) | 0xF2000000;
+                cachedSg = new SweepGradient(cx, cy, new int[]{a0, a1, a2, a2}, new float[]{0f, f * 0.55f, f, 1f});
+                rot.setRotate(START, cx, cy);
+                cachedSg.setLocalMatrix(rot);
+                cachedSgSweep = sweepNow;
+                cachedSgCx = cx;
+                cachedSgCy = cy;
+                cachedSgAccent = accent;
+            }
+            pFill.setColor(0xFF000000);
+            pFill.setShader(cachedSg);
+            c.drawArc(rect, START, sweepNow, false, pFill);
+            pFill.setShader(null);
+            // borde exterior encendido
+            float re = r * 0.925f;
+            rect.set(cx - re, cy - re, cx + re, cy + re);
+            pEdge.setColor(accent);
+            pEdge.setStrokeWidth(Math.max(1.5f, r * 0.022f));
+            c.drawArc(rect, START, sweepNow, false, pEdge);
+        }
+
+        // dial estático desde caché (1 drawBitmap en vez de 25 trazos + trigonometría cada cuadro)
+        ensureDialCache((int) W, (int) h, cx, cy, r);
+        if (dialCache != null && !dialCache.isRecycled()) c.drawBitmap(dialCache, 0, 0, null);
+        else drawStaticDial(c, cx, cy, r);
 
         // aguja con brillo
         double na = Math.toRadians(START + sweepNow);

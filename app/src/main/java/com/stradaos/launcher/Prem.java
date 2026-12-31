@@ -10,13 +10,13 @@ import android.graphics.Canvas;
 final class Prem {
     private Prem() { }
 
-    static final String[] IDS = {Aurora.ID, Cobalto.ID, Arco.ID, Faro.ID, Carbono.ID, Cards.ID, Cockpit.ID, Mirage.ID, Cristal.ID, Halo.ID};
+    static final String[] IDS = {KoupGT.ID, Aurora.ID, Cobalto.ID, Arco.ID, Faro.ID, Carbono.ID, Cards.ID, Cockpit.ID, Mirage.ID, Cristal.ID, Halo.ID};
     static String style = Aurora.ID;
 
-    static boolean known(String id) { return Aurora.ID.equals(id) || Cobalto.ID.equals(id) || Faro.ID.equals(id) || Carbono.ID.equals(id) || Cards.ID.equals(id) || Cockpit.ID.equals(id) || Mirage.ID.equals(id) || Cristal.ID.equals(id) || Halo.ID.equals(id) || Arco.ID.equals(id); }
+    static boolean known(String id) { return KoupGT.ID.equals(id) || Aurora.ID.equals(id) || Cobalto.ID.equals(id) || Faro.ID.equals(id) || Carbono.ID.equals(id) || Cards.ID.equals(id) || Cockpit.ID.equals(id) || Mirage.ID.equals(id) || Cristal.ID.equals(id) || Halo.ID.equals(id) || Arco.ID.equals(id); }
 
-    /** Temas premium que se regalan a todos (lanzamiento de la 2.24). Los que vengan después se desbloquean con una donación (Fase 3). */
-    static boolean free(String id) { return Aurora.ID.equals(id) || Cobalto.ID.equals(id) || Arco.ID.equals(id); }   // 2.55: Arco también es gratis
+    /** Temas gratuitos incluidos (Aurora, Cobalto, Arco y el tema exclusivo Koup GT). Los temas de pago originales permanecen intactos. */
+    static boolean free(String id) { return KoupGT.ID.equals(id) || Aurora.ID.equals(id) || Cobalto.ID.equals(id) || Arco.ID.equals(id); }   // 2.55: Arco también es gratis; Koup GT propio
     /** Cuántos temas se desbloquean con donación. Con dos o más, la app ofrece sola el paquete de 8 USD por dos temas. */
     static int paidCount() {
         int n = 0;
@@ -26,6 +26,7 @@ final class Prem {
     /** Solo para las pruebas en el emulador (gancho «paquete:1»): ver el paquete antes de que exista el segundo tema. */
     static boolean forceBundle;
     static boolean bundle() { return forceBundle || paidCount() >= 2; }
+    static boolean koup() { return KoupGT.ID.equals(style); }
     static boolean cob() { return Cobalto.ID.equals(style); }
     static boolean faro() { return Faro.ID.equals(style); }
     static boolean carb() { return Carbono.ID.equals(style); }
@@ -41,11 +42,13 @@ final class Prem {
     static boolean halo() { return Halo.ID.equals(style); }
     /** Faro, Carbono, Premium Cards y Sport Cockpit comparten el mapa limpio y las piezas de las tarjetas. */
     static boolean faroFam() { return faro() || carb() || cards() || cockpit() || arco(); }
-    /** Solo Aurora tiene «Solo mapa» (Cobalto y Faro son fijos). */
+    /** Solo Aurora tiene «Solo mapa» (Cobalto, Faro y Koup GT son fijos). */
     static boolean mapOnlyOk() { return Aurora.ID.equals(style); }
 
-    static String name(String id) { return Halo.ID.equals(id) ? "Halo" : Arco.ID.equals(id) ? "Arco" : Cobalto.ID.equals(id) ? "Cobalto" : Faro.ID.equals(id) ? "Faro" : Carbono.ID.equals(id) ? "Carbono" : Cards.ID.equals(id) ? "Premium Cards" : Cockpit.ID.equals(id) ? "Sport Cockpit" : Mirage.ID.equals(id) ? "Mirage Glass" : Cristal.ID.equals(id) ? "Cristal" : "Aurora"; }
+    static String name(String id) { return KoupGT.ID.equals(id) ? "Koup GT" : Halo.ID.equals(id) ? "Halo" : Arco.ID.equals(id) ? "Arco" : Cobalto.ID.equals(id) ? "Cobalto" : Faro.ID.equals(id) ? "Faro" : Carbono.ID.equals(id) ? "Carbono" : Cards.ID.equals(id) ? "Premium Cards" : Cockpit.ID.equals(id) ? "Sport Cockpit" : Mirage.ID.equals(id) ? "Mirage Glass" : Cristal.ID.equals(id) ? "Cristal" : "Aurora"; }
     static String desc(String id) {
+        if (KoupGT.ID.equals(id))
+            return "Cabina deportiva exclusiva para Kia Cerato Koup 2015: fondo carbono con luz rojo GT, tu Koup plateado centrado sobre podio, velocímetro grande, mapa y clima a la izquierda, música y estado rápido / OBD-II a la derecha, y acceso directo al Taller Koup sin internet.";
         if (Halo.ID.equals(id))
             return "Dos apps a la vez, cada una en su tarjeta: desde la barra eliges cuál va en cada lado, las muestras, las escondes, las cambias de lado o las pones una sobre otra. En una tarjeta también puedes poner el mapa de StradaOS o los videos de tu memoria. Sin tarjetas queda un tablero limpio: el velocímetro de aro iluminado con tu color, la hora en puntos, los datos de tu viaje o del motor, tus mantenimientos y la música, sobre un degradado que cambia de día, de tarde y de noche. Las apps en tarjetas necesitan Android 9 o más nuevo con ventanas libres; en las demás pantallas, las tarjetas muestran el mapa y los videos de StradaOS.";
         if (Arco.ID.equals(id))
@@ -67,14 +70,14 @@ final class Prem {
             : "Fondo con un arco de color difuminado y granulado, tarjetas translúcidas, la hora en grande con música, vehículo y clima arriba, el mapa a lo ancho y una barra tipo píldora. El botón «Solo mapa» agranda el mapa.";
     }
 
-    static int base(boolean l) { return halo() ? Halo.base(l) : cristal() ? Cristal.base(l) : mirage() ? Mirage.base(l) : faroFam() ? Faro.base(l) : cob() ? Cobalto.base(l) : Aurora.base(l); }
-    static int glass(boolean l) { return faroFam() ? Faro.glass(l) : cob() ? Cobalto.glassTop(l) : Aurora.glass(l); }
-    static int glassEdge(boolean l) { return faroFam() ? Faro.glassEdge(l) : cob() ? Cobalto.glassEdge(l) : Aurora.glassEdge(l); }
-    static int pill(boolean l) { return faroFam() ? Faro.pill(l) : cob() ? Cobalto.pill(l) : Aurora.pill(l); }
-    static int pillEdge(boolean l) { return faroFam() ? Faro.pillEdge(l) : cob() ? Cobalto.pillEdge(l) : Aurora.pillEdge(l); }
-    static int pillIcon(boolean l) { return faroFam() ? Faro.pillIcon(l) : cob() ? Cobalto.pillIcon(l) : Aurora.pillIcon(l); }
-    static int soft(boolean l) { return faroFam() ? Faro.soft(l) : cob() ? Cobalto.soft(l) : Aurora.soft(l); }
-    static float mapAlpha(boolean l) { return faroFam() ? Faro.mapAlpha(l) : cob() ? Cobalto.mapAlpha(l) : Aurora.mapAlpha(l); }
+    static int base(boolean l) { return koup() ? KoupGT.base(l) : halo() ? Halo.base(l) : cristal() ? Cristal.base(l) : mirage() ? Mirage.base(l) : faroFam() ? Faro.base(l) : cob() ? Cobalto.base(l) : Aurora.base(l); }
+    static int glass(boolean l) { return koup() ? KoupGT.glass(l) : faroFam() ? Faro.glass(l) : cob() ? Cobalto.glassTop(l) : Aurora.glass(l); }
+    static int glassEdge(boolean l) { return koup() ? KoupGT.glassEdge(l) : faroFam() ? Faro.glassEdge(l) : cob() ? Cobalto.glassEdge(l) : Aurora.glassEdge(l); }
+    static int pill(boolean l) { return koup() ? KoupGT.pill(l) : faroFam() ? Faro.pill(l) : cob() ? Cobalto.pill(l) : Aurora.pill(l); }
+    static int pillEdge(boolean l) { return koup() ? KoupGT.pillEdge(l) : faroFam() ? Faro.pillEdge(l) : cob() ? Cobalto.pillEdge(l) : Aurora.pillEdge(l); }
+    static int pillIcon(boolean l) { return koup() ? KoupGT.pillIcon(l) : faroFam() ? Faro.pillIcon(l) : cob() ? Cobalto.pillIcon(l) : Aurora.pillIcon(l); }
+    static int soft(boolean l) { return koup() ? KoupGT.soft(l) : faroFam() ? Faro.soft(l) : cob() ? Cobalto.soft(l) : Aurora.soft(l); }
+    static float mapAlpha(boolean l) { return koup() ? KoupGT.mapAlpha(l) : faroFam() ? Faro.mapAlpha(l) : cob() ? Cobalto.mapAlpha(l) : Aurora.mapAlpha(l); }
 
     private static Bitmap cache;
     private static String cacheKey;
@@ -93,24 +96,26 @@ final class Prem {
         if (cristal()) {   // el mapa lo tapa todo: un color liso basta
             String ck = style + ":" + light;
             if (cache != null && !cache.isRecycled() && ck.equals(cacheKey)) return cache;
-            cache = Bitmap.createBitmap(4, 4, Bitmap.Config.ARGB_8888);
+            cache = Bitmap.createBitmap(4, 4, Bitmap.Config.RGB_565);
             cache.eraseColor(Cristal.base(light));
             cacheKey = ck;
             return cache;
         }
         int bw = Math.max(64, w / 2), bh = Math.max(64, h / 2);
-        String key = style + (halo() ? Halo.tod : 0) + ":" + bw + "x" + bh + ":" + light + ":" + accent + ":" + Cobalto.acc;   // 2.50 (#130)
+        boolean use565 = koup() || PerfOpt.lowPerf;
+        String key = style + (halo() ? Halo.tod : 0) + ":" + bw + "x" + bh + ":" + light + ":" + accent + ":" + Cobalto.acc + ":" + use565;   // 2.50 (#130)
         if (cache != null && !cache.isRecycled() && key.equals(cacheKey)) return cache;
         Bitmap b;
         try {
-            b = Bitmap.createBitmap(bw, bh, Bitmap.Config.ARGB_8888);
+            b = Bitmap.createBitmap(bw, bh, use565 ? Bitmap.Config.RGB_565 : Bitmap.Config.ARGB_8888);
         } catch (Throwable e) {
-            b = Bitmap.createBitmap(1, 1, Bitmap.Config.ARGB_8888);
+            b = Bitmap.createBitmap(1, 1, Bitmap.Config.RGB_565);
             b.eraseColor(base(light));
             return b;
         }
         Canvas c = new Canvas(b);
-        if (halo()) Halo.paint(c, bw, bh, light);
+        if (koup()) KoupGT.paint(c, bw, bh, light, accent);
+        else if (halo()) Halo.paint(c, bw, bh, light);
         else if (arco()) Arco.paint(c, bw, bh, light, accent);
         else if (cockpit()) Cockpit.paint(c, bw, bh, light, accent);
         else if (cards()) Cards.paint(c, bw, bh, light, accent);
@@ -118,7 +123,7 @@ final class Prem {
         else if (faro()) Faro.paint(c, bw, bh, light, accent);
         else if (cob()) Cobalto.paint(c, bw, bh, light, accent);
         else Aurora.paint(c, bw, bh, light, accent);
-        if (arco()) { /* liso */ }
+        if (koup() || arco() || PerfOpt.lowPerf) { /* liso / rápido sin costo de ruido por píxel */ }
         else if (cockpit()) Aurora.grain(b, Cockpit.grain(light));
         else if (cards()) Aurora.grain(b, Cards.grain(light));
         else if (carb()) Carbono.texture(b, light);

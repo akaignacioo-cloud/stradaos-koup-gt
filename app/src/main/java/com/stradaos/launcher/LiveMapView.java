@@ -70,6 +70,28 @@ public class LiveMapView extends View {
     static volatile int trafficGen;
     public static void clearTrafficCache() { trafficGen++; mem.evictAll(); }
 
+    /** Libera teselas de mapa en memoria cuando Android avisa poca RAM (evita que el sistema cierre el launcher). */
+    public static void trimMemory(int level) {
+        try {
+            if (level >= 15 || level >= 40) {
+                mem.evictAll();
+                labelMem.evictAll();
+            } else if (level >= 10) {
+                int half = mem.maxSize() / 2;
+                if (android.os.Build.VERSION.SDK_INT >= 17) mem.trimToSize(half);
+                else mem.evictAll();
+            }
+        } catch (Throwable ignored) { }
+    }
+
+    /** Opciones de decodificación: RGB_565 en teselas opacas (mitad de RAM y subida GPU más rápida en radios modestos). */
+    private static BitmapFactory.Options tileOpts(int layer) {
+        if (layer != L_BASE || !PerfOpt.lowPerf) return null;
+        BitmapFactory.Options o = new BitmapFactory.Options();
+        o.inPreferredConfig = Bitmap.Config.RGB_565;
+        return o;
+    }
+
     // ── mapa sin conexión (archivo .map), compartido entre vistas ──
     static OfflineMap fileMap;
     static String fileErr;
@@ -701,7 +723,7 @@ public class LiveMapView extends View {
             Paint.FontMetrics fm = crossTxt.getFontMetrics();
             c.drawText(t, crossR.left + padX, crossR.centerY() - (fm.ascent + fm.descent) / 2f, crossTxt);
         }
-        if (fadingIn) postInvalidateDelayed(FRAME_MS);
+        if (fadingIn) postInvalidateDelayed(PerfOpt.mapFrameMs());
     }
 
     /** Pone crossR en (x, y) y dice si ahí cabe: no más arriba de minY, sin chocar con nada y (Sport Cockpit) dentro del hueco. */
@@ -796,10 +818,11 @@ public class LiveMapView extends View {
 
     /** Tesela guardada de cualquier fuente (sin internet vale cualquiera). Devuelve {bitmap, fuente} o null. */
     private Object[] cachedAny(int z, int x, int y) {
+        BitmapFactory.Options opts = tileOpts(L_BASE);
         for (int q = 1; q < URLS.length; q++) {
             File g = tileFile(q, 0, z, x, y);
             if (!g.exists()) continue;
-            Bitmap b = BitmapFactory.decodeFile(g.getAbsolutePath());
+            Bitmap b = BitmapFactory.decodeFile(g.getAbsolutePath(), opts);
             if (b != null) return new Object[]{b, q};
         }
         return null;
@@ -837,7 +860,7 @@ public class LiveMapView extends View {
     /** Modo oscuro para mapas claros: invierte, gira el tono 180° (el agua sigue azul, los parques verdes,
      *  el texto queda blanco) y aclara según el nivel de brillo (0 bajo, 1 medio, 2 alto). */
     static Bitmap darken(Bitmap src, int level) {
-        Bitmap out = Bitmap.createBitmap(src.getWidth(), src.getHeight(), Bitmap.Config.ARGB_8888);
+        Bitmap out = Bitmap.createBitmap(src.getWidth(), src.getHeight(), PerfOpt.lowPerf ? Bitmap.Config.RGB_565 : Bitmap.Config.ARGB_8888);
         android.graphics.ColorMatrix m = new android.graphics.ColorMatrix(new float[]{
                 -1, 0, 0, 0, 255, 0, -1, 0, 0, 255, 0, 0, -1, 0, 255, 0, 0, 0, 1, 0});
         m.postConcat(new android.graphics.ColorMatrix(new float[]{
@@ -1690,7 +1713,7 @@ public class LiveMapView extends View {
         }
         drawButtons(c, w, h);
         if (snapping) return;
-        if (moving || zooming || fading || backing || (carLow && !ex && lowMoving) || tiltMoving) postInvalidateDelayed(FRAME_MS);
+        if (moving || zooming || fading || backing || (carLow && !ex && lowMoving) || tiltMoving) postInvalidateDelayed(PerfOpt.mapFrameMs());
     }
 
     /**
@@ -2533,7 +2556,8 @@ public class LiveMapView extends View {
                         b = fetchTrafficTile(z, x, y);
                     } else {
                         File f = tileFile(pv, layer, z, x, y);
-                        if (f.exists()) b = BitmapFactory.decodeFile(f.getAbsolutePath());
+                        BitmapFactory.Options topts = tileOpts(layer);
+                        if (f.exists()) b = BitmapFactory.decodeFile(f.getAbsolutePath(), topts);
                         // sin internet: no esperar a que falle la descarga si ya hay una tesela guardada de otra fuente
                         if (b == null && layer == 0 && offline()) {
                             Object[] any = cachedAny(z, x, y);
@@ -2576,7 +2600,7 @@ public class LiveMapView extends View {
                             okCount++;
                             if (layer == 0) ERR[pv] = "OK";
                             if (layer == 0 && pv > 0 && sp.getInt("map_provider", 0) != pv) sp.edit().putInt("map_provider", pv).apply();
-                            b = BitmapFactory.decodeByteArray(data, 0, data.length);
+                            b = BitmapFactory.decodeByteArray(data, 0, data.length, topts);
                             if (b != null) {
                                 FileOutputStream os = new FileOutputStream(f);
                                 os.write(data);
