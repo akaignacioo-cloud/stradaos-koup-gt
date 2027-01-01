@@ -5684,7 +5684,7 @@ public class Main extends Activity {
             kgHeroH = boardH - 2 * pad;
             kgHeroW = Math.max(260f, kgRightX - kgHeroX - gap);
             kgNavY = pad;
-            kgNavH = Math.round(Math.max(114f, Math.min(156f, (kgHeroH - gap) * 0.36f)));
+            kgNavH = Math.round(Math.max(176f, Math.min(266f, (kgHeroH - gap) * 0.445f)));
             kgMusY = kgNavY + kgNavH + gap;
             kgMusH = boardH - pad - kgMusY;
         }
@@ -6124,63 +6124,72 @@ public class Main extends Activity {
         row.addView(t, lp);
     }
 
-    /** Tarjeta derecha superior flotante estilo Android Auto 2026: contexto del Koup + 2 botones cápsula Material 3. */
+    /** Tarjeta derecha superior flotante estilo Android Auto 2026 con la foto real del Kia Cerato Koup 2.0 2015. */
     private View buildKoupAaContextCard(final int mode, float x, float y, float w, float hh) {
         LinearLayout card = new LinearLayout(this);
         card.setOrientation(LinearLayout.VERTICAL);
         card.setBackground(KoupGT.aaFloatBg(LIGHT, 24, s));
-        int p = (int) (13 * s);
-        card.setPadding(p, (int) (10 * s), p, (int) (11 * s));
+        int p = (int) (12 * s);
+        card.setPadding(p, (int) (9 * s), p, (int) (10 * s));
         place(board, card, x, y, w, hh);
         premHeadViews.add(card);
 
-        // Fila superior: Avatar del auto + Título + estado OBD/clima + temperatura
+        // Fila superior compacta: Título Cerato Koup 2.0 2015 + estado OBD/viaje + temperatura
         LinearLayout hdr = new LinearLayout(this);
         hdr.setOrientation(LinearLayout.HORIZONTAL);
         hdr.setGravity(Gravity.CENTER_VERTICAL);
 
-        FrameLayout av = new FrameLayout(this);
-        GradientDrawable avBg = new GradientDrawable();
-        avBg.setShape(GradientDrawable.OVAL);
-        avBg.setColor(LIGHT ? 0x16000000 : 0xFF232B3A);
-        av.setBackground(avBg);
-        ImageView cIc = icon("directions_car", 18);
-        cIc.setColorFilter(LIGHT ? 0xFF1E293B : KoupGT.PLATINUM);
-        FrameLayout.LayoutParams clp = new FrameLayout.LayoutParams((int) (18 * s), (int) (18 * s));
-        clp.gravity = Gravity.CENTER;
-        av.addView(cIc, clp);
-        hdr.addView(av, new LinearLayout.LayoutParams((int) (36 * s), (int) (36 * s)));
-
         LinearLayout info = new LinearLayout(this);
         info.setOrientation(LinearLayout.VERTICAL);
-        info.setPadding((int) (10 * s), 0, (int) (6 * s), 0);
-        carTv = tv(prefs.getString("car_name", "Cerato Koup 2015"), 13.5f, TEXT, true);
+        carTv = tv(prefs.getString("car_name", "Kia Cerato Koup 2.0 · 2015"), 12.6f, TEXT, true);
         carTv.setSingleLine(true);
         carTv.setEllipsize(TextUtils.TruncateAt.END);
         info.addView(carTv);
-        koupContextSub = tv("Nu 2.0L · Toca Mi Koup o Portón", 10.8f, KoupGT.TITANIUM, false);
+        koupContextSub = tv("Nu 2.0L · Toca el auto para 4 puntos", 10.2f, KoupGT.TITANIUM, false);
         koupContextSub.setSingleLine(true);
         koupContextSub.setEllipsize(TextUtils.TruncateAt.END);
         info.addView(koupContextSub);
         hdr.addView(info, new LinearLayout.LayoutParams(0, -2, 1));
 
-        koupContextWx = tv("--°", 12.5f, TEXT, true);
-        koupContextWx.setPadding((int) (8 * s), (int) (4 * s), (int) (8 * s), (int) (4 * s));
-        koupContextWx.setBackground(round(LIGHT ? 0x10000000 : 0xFF1E2430, 11));
+        koupContextWx = tv("--°", 11.8f, TEXT, true);
+        koupContextWx.setPadding((int) (8 * s), (int) (3 * s), (int) (8 * s), (int) (3 * s));
+        koupContextWx.setBackground(round(LIGHT ? 0x10000000 : 0xFF1E2430, 10));
         koupContextWx.setOnClickListener(new View.OnClickListener() { public void onClick(View v) { showWeatherDetail(); } });
         hdr.addView(koupContextWx);
-        card.addView(hdr, new LinearLayout.LayoutParams(-1, 0, 1));
+        card.addView(hdr, new LinearLayout.LayoutParams(-1, -2));
 
-        // Fila inferior: 2 botones cápsula Material 3 Expressive (exactos a la tarjeta superior derecha de la foto)
+        // Centro protagonista: Foto real del Kia Cerato Koup 2.0 2015 plateado sobre luz de estudio platino
+        Bitmap carBmp = CarPhoto.load(this);
+        if (carBmp != null) {
+            KoupGT.MiniCarStage stage = new KoupGT.MiniCarStage(this, carBmp, LIGHT);
+            stage.setOnClickListener(new View.OnClickListener() {
+                public void onClick(View v) { setKoupLeftMode(koupLeftMode() == 1 ? 0 : 1); }
+            });
+            stage.setOnLongClickListener(new View.OnLongClickListener() {
+                public boolean onLongClick(View v) { photoMenu(); return true; }
+            });
+            LinearLayout.LayoutParams slp = new LinearLayout.LayoutParams(-1, 0, 1f);
+            slp.topMargin = (int) (2 * s);
+            slp.bottomMargin = (int) (2 * s);
+            card.addView(stage, slp);
+        } else {
+            LinearLayout ph = new LinearLayout(this);
+            ph.setGravity(Gravity.CENTER);
+            ph.addView(tv("Toca para foto de tu Cerato Koup", 11.5f, MUTED, false));
+            ph.setOnClickListener(new View.OnClickListener() { public void onClick(View v) { pickPhoto(); } });
+            card.addView(ph, new LinearLayout.LayoutParams(-1, 0, 1f));
+        }
+
+        // Fila inferior: 2 botones cápsula Material 3 Expressive (Mi Koup / Ver Mapa + Portón)
         LinearLayout pills = new LinearLayout(this);
         pills.setOrientation(LinearLayout.HORIZONTAL);
-        LinearLayout.LayoutParams plp = new LinearLayout.LayoutParams(-1, (int) (40 * s));
-        plp.topMargin = (int) (8 * s);
+        LinearLayout.LayoutParams plp = new LinearLayout.LayoutParams(-1, (int) (35 * s));
+        plp.topMargin = (int) (4 * s);
 
         boolean showingCar = (mode == 1);
-        TextView pLeft = tv(showingCar ? "Ver Mapa" : "Mi Koup", 12.2f, LIGHT ? Color.WHITE : 0xFF0A1B33, true);
+        TextView pLeft = tv(showingCar ? "Ver Mapa" : "Mi Koup", 11.6f, LIGHT ? Color.WHITE : 0xFF0A1B33, true);
         pLeft.setGravity(Gravity.CENTER);
-        pLeft.setBackground(round(LIGHT ? 0xFF1E3A8A : 0xFFC5DBFF, 20));
+        pLeft.setBackground(round(LIGHT ? 0xFF1E3A8A : 0xFFC5DBFF, 18));
         pLeft.setOnClickListener(new View.OnClickListener() {
             public void onClick(View v) { setKoupLeftMode(koupLeftMode() == 1 ? 0 : 1); }
         });
@@ -6189,9 +6198,9 @@ public class Main extends Activity {
         });
         pills.addView(pLeft, new LinearLayout.LayoutParams(0, -1, 1));
 
-        TextView pRight = tv("Portón", 12.2f, TEXT, true);
+        TextView pRight = tv("Portón", 11.6f, TEXT, true);
         pRight.setGravity(Gravity.CENTER);
-        GradientDrawable rBg = round(LIGHT ? 0x14000000 : 0xFF252B36, 20);
+        GradientDrawable rBg = round(LIGHT ? 0x14000000 : 0xFF252B36, 18);
         rBg.setStroke(Math.max(1, (int) s), LIGHT ? 0x1A000000 : 0x26FFFFFF);
         pRight.setBackground(rBg);
         pRight.setOnClickListener(new View.OnClickListener() {

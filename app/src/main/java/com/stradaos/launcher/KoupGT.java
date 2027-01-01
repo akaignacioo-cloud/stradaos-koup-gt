@@ -815,4 +815,64 @@ final class KoupGT {
             if (playing) postInvalidateDelayed(90);
         }
     }
+
+    /**
+     * Escenario compacto de concesionario para mostrar el Kia Cerato Koup 2.0 2015 plateado
+     * directamente en la tarjeta flotante superior derecha de Android Auto (cero alocaciones en onDraw).
+     */
+    static final class MiniCarStage extends View {
+        private final Bitmap car;
+        private final boolean light;
+        private Bitmap composed;
+
+        MiniCarStage(Context c, Bitmap car, boolean light) {
+            super(c);
+            this.car = car;
+            this.light = light;
+        }
+
+        @Override protected void onSizeChanged(int w, int h, int ow, int oh) {
+            if (composed != null) { composed.recycle(); composed = null; }
+            if (w <= 0 || h <= 0 || car == null || car.isRecycled()) return;
+            try { composed = Bitmap.createBitmap(w, h, Bitmap.Config.ARGB_8888); } catch (Throwable e) { return; }
+            Canvas c = new Canvas(composed);
+            Rect src = Cobalto.trim(car);
+            float k = Math.min((w * 0.94f) / Math.max(1, src.width()), (h * 0.88f) / Math.max(1, src.height()));
+            float cw = src.width() * k, ch = src.height() * k;
+            float left = (w - cw) * 0.5f;
+            float top = (h - ch) * 0.48f;
+            float groundY = top + ch * 0.89f;
+
+            Paint p = new Paint(Paint.ANTI_ALIAS_FLAG | Paint.FILTER_BITMAP_FLAG);
+            // Halo de piso de estudio platino suave
+            p.setShader(new RadialGradient(w * 0.5f, groundY + ch * 0.04f, cw * 0.62f,
+                new int[]{light ? 0x1E64748B : 0x3E94A3B8, light ? 0x0A64748B : 0x14475569, 0},
+                new float[]{0f, 0.55f, 1f}, Shader.TileMode.CLAMP));
+            c.save();
+            c.scale(1f, 0.24f, w * 0.5f, groundY + ch * 0.04f);
+            c.drawCircle(w * 0.5f, groundY + ch * 0.04f, cw * 0.62f, p);
+            c.restore();
+
+            // Sombra de contacto realista debajo de los neumáticos
+            p.setShader(new RadialGradient(w * 0.5f, groundY + ch * 0.02f, cw * 0.48f,
+                new int[]{light ? 0x55000000 : 0xCC000000, light ? 0x18000000 : 0x55000000, 0},
+                new float[]{0f, 0.60f, 1f}, Shader.TileMode.CLAMP));
+            c.save();
+            c.scale(1f, 0.14f, w * 0.5f, groundY + ch * 0.02f);
+            c.drawCircle(w * 0.5f, groundY + ch * 0.02f, cw * 0.48f, p);
+            c.restore();
+
+            p.setShader(null);
+            c.drawBitmap(car, src, new RectF(left, top, left + cw, top + ch), p);
+        }
+
+        @Override protected void onDraw(Canvas c) {
+            if (composed != null && !composed.isRecycled()) c.drawBitmap(composed, 0, 0, null);
+        }
+
+        @Override protected void onDetachedFromWindow() {
+            super.onDetachedFromWindow();
+            if (composed != null) { composed.recycle(); composed = null; }
+        }
+    }
 }
