@@ -198,6 +198,12 @@ final class KoupConnect {
                 return;
             }
 
+            if ("/api/diag".equals(path)) {
+                String rep = appCtx != null ? KoupDiag.buildReport(appCtx) : "Sin contexto";
+                sendResp(sock, 200, "text/plain; charset=utf-8", rep);
+                return;
+            }
+
             if ("POST".equalsIgnoreCase(method) && "/api/nav".equals(path)) {
                 final String dest = params.containsKey("q") ? params.get("q").trim() : "";
                 final String app = params.containsKey("app") ? params.get("app").trim() : "maps";
@@ -362,7 +368,11 @@ final class KoupConnect {
             + "<div class='tile'><div class='v' id='s_bat'>—</div><div class='l'>BATERÍA</div></div>"
             + "<div class='tile'><div class='v' id='s_ful'>—</div><div class='l'>BENCINA</div></div>"
             + "<div class='tile'><div class='v' id='s_trp'>0 km</div><div class='l'>VIAJE</div></div>"
-            + "</div></div><script>"
+            + "</div></div>"
+            + "<div class='c'><p class='s'>DIAGNÓSTICO DE HARDWARE DE LA RADIO</p>"
+            + "<div class='row' style='margin-bottom:8px'><button class='d' onclick='loadDiag()'>Leer datos de la radio</button>"
+            + "<button class='g' onclick='copyDiag()'>Copiar texto</button></div>"
+            + "<pre id='diag' style='display:none;white-space:pre-wrap;font-size:11px;background:#0a0f18;padding:10px;border-radius:10px;color:#cbd5e1;margin:0'></pre></div><script>"
             + "function P(){return document.getElementById('pin').value.trim();}"
             + "function M(t,e){var m=document.getElementById('msg');m.style.color=e?'#ff5a65':'#34d399';m.textContent=t;}"
             + "function post(u,d){fetch(u,{method:'POST',headers:{'Content-Type':'application/x-www-form-urlencoded','X-Koup-Pin':P()},body:d})"
@@ -370,6 +380,8 @@ final class KoupConnect {
             + "function sendNav(a){var q=document.getElementById('dest').value.trim();if(!q){M('Escribe una dirección',1);return;}post('/api/nav','app='+a+'&q='+encodeURIComponent(q));}"
             + "function sendYt(){var u=document.getElementById('yt').value.trim();if(!u){M('Pega un enlace',1);return;}post('/api/youtube','url='+encodeURIComponent(u));}"
             + "function cmd(c){post('/api/cmd','c='+encodeURIComponent(c));}"
+            + "function loadDiag(){fetch('/api/diag?pin='+P()).then(r=>r.text()).then(t=>{var d=document.getElementById('diag');d.style.display='block';d.textContent=t;M('Diagnóstico cargado ✓');}).catch(()=>M('Error al leer diagnóstico',1));}"
+            + "function copyDiag(){var t=document.getElementById('diag').textContent;if(!t){loadDiag();return;}if(navigator.clipboard){navigator.clipboard.writeText(t).then(()=>M('Copiado al portapapeles ✓'));}else{M('Mantén presionado el texto para copiar');}}"
             + "function poll(){var p=P();if(p.length!=4)return;fetch('/api/status?pin='+p).then(r=>r.json()).then(j=>{if(!j.ok)return;"
             + "document.getElementById('s_spd').textContent=j.speed;"
             + "document.getElementById('s_rpm').textContent=j.rpm+(j.gear!='—'?' ('+j.gear+')':'');"

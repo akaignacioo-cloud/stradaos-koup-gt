@@ -622,4 +622,197 @@ final class KoupGT {
             if (live && rpm >= shiftRpm) postInvalidateDelayed(120);
         }
     }
+
+    // ───────────────────────── Android Auto 2026/2027 Material 3 Expressive ─────────────────────────
+
+    /** Fondo flotante translúcido estilo Android Auto 2026/2027 (sobre mapa borde a borde). */
+    static android.graphics.drawable.GradientDrawable aaFloatBg(boolean light, float radDp, float s) {
+        android.graphics.drawable.GradientDrawable g = new android.graphics.drawable.GradientDrawable();
+        g.setColor(light ? 0xEEF4F7FC : 0xE611141B);
+        g.setCornerRadius(radDp * s);
+        g.setStroke(Math.max(1, Math.round(s)), light ? 0x22000000 : 0x28FFFFFF);
+        return g;
+    }
+
+    /** Extrae un color semilla suave de la carátula para teñir la tarjeta de música al estilo Material 3 Expressive. */
+    static int extractMediaSeed(Bitmap art) {
+        final int DEFAULT_TEAL = 0xFF1A4E5E; // tono oceánico elegante estilo Android Auto 2026
+        if (art == null || art.isRecycled()) return DEFAULT_TEAL;
+        int w = art.getWidth(), h = art.getHeight();
+        if (w <= 0 || h <= 0) return DEFAULT_TEAL;
+        long rSum = 0, gSum = 0, bSum = 0, cnt = 0;
+        int stepX = Math.max(1, w / 8), stepY = Math.max(1, h / 8);
+        for (int y = stepY / 2; y < h; y += stepY) {
+            for (int x = stepX / 2; x < w; x += stepX) {
+                int px = art.getPixel(x, y);
+                int r = (px >> 16) & 0xFF, g = (px >> 8) & 0xFF, b = px & 0xFF;
+                int lum = (r * 3 + g * 6 + b) / 10;
+                if (lum < 26 || lum > 235) continue;
+                rSum += r; gSum += g; bSum += b; cnt++;
+            }
+        }
+        if (cnt == 0) return DEFAULT_TEAL;
+        int r = (int) (rSum / cnt), g = (int) (gSum / cnt), b = (int) (bSum / cnt);
+        return 0xFF000000 | (r << 16) | (g << 8) | b;
+    }
+
+    /** Color de acento brillante para el botón cápsula Play/Pausa de Material 3 Expressive. */
+    static int mediaPillAccent(int seed, boolean light) {
+        float[] hsv = new float[3];
+        android.graphics.Color.colorToHSV(seed, hsv);
+        if (hsv[1] < 0.18f) {
+            hsv[0] = 192f;
+            hsv[1] = 0.56f;
+        } else {
+            hsv[1] = Math.max(0.45f, Math.min(0.72f, hsv[1] * 1.15f));
+        }
+        hsv[2] = light ? 0.36f : 0.90f;
+        return android.graphics.Color.HSVToColor(hsv);
+    }
+
+    /** Tarjeta flotante de Música Material 3 Expressive con degradado dinámico de carátula. */
+    static final class MediaExpressiveBg extends android.graphics.drawable.Drawable {
+        private final Paint fill = new Paint(Paint.ANTI_ALIAS_FLAG);
+        private final Paint stroke = new Paint(Paint.ANTI_ALIAS_FLAG);
+        private final RectF rf = new RectF();
+        private final boolean light;
+        private final float rad, sw;
+        private int seed = 0xFF1A4E5E;
+
+        MediaExpressiveBg(boolean light, float rad, float sw) {
+            this.light = light;
+            this.rad = rad;
+            this.sw = Math.max(1f, sw);
+            stroke.setStyle(Paint.Style.STROKE);
+            stroke.setStrokeWidth(this.sw);
+        }
+
+        void setSeed(int color) {
+            if (color == 0) color = 0xFF1A4E5E;
+            if (seed == color) return;
+            seed = color;
+            rebuildShader();
+            invalidateSelf();
+        }
+
+        private int shade(int c, float lumFactor, int alpha) {
+            float[] hsv = new float[3];
+            android.graphics.Color.colorToHSV(c, hsv);
+            if (light) {
+                hsv[1] = Math.min(0.24f, hsv[1] * 0.42f);
+                hsv[2] = Math.min(0.98f, 0.86f + lumFactor * 0.12f);
+            } else {
+                hsv[1] = Math.min(0.62f, Math.max(0.24f, hsv[1] * 0.85f));
+                hsv[2] = Math.max(0.11f, Math.min(0.36f, lumFactor));
+            }
+            return (alpha << 24) | (android.graphics.Color.HSVToColor(hsv) & 0x00FFFFFF);
+        }
+
+        private void rebuildShader() {
+            if (rf.width() <= 0 || rf.height() <= 0) return;
+            int cTop = shade(seed, light ? 0.35f : 0.33f, light ? 0xF2 : 0xEB);
+            int cBot = shade(seed, light ? 0.85f : 0.15f, light ? 0xF5 : 0xF2);
+            fill.setShader(new LinearGradient(rf.left, rf.top, rf.right * 0.35f, rf.bottom, cTop, cBot, Shader.TileMode.CLAMP));
+            stroke.setColor(light ? 0x22000000 : 0x2EFFFFFF);
+        }
+
+        @Override protected void onBoundsChange(Rect b) {
+            float half = sw * 0.5f;
+            rf.set(b.left + half, b.top + half, b.right - half, b.bottom - half);
+            rebuildShader();
+        }
+
+        @Override public void draw(Canvas c) {
+            c.drawRoundRect(rf, rad, rad, fill);
+            c.drawRoundRect(rf, rad, rad, stroke);
+        }
+
+        @Override public void setAlpha(int a) { }
+        @Override public void setColorFilter(android.graphics.ColorFilter f) { }
+        @Override public int getOpacity() { return android.graphics.PixelFormat.TRANSLUCENT; }
+    }
+
+    /**
+     * Barra de progreso ondulada auténtica de Android Auto 16–18.3 (Material 3 Expressive «Wavy Seek Bar»).
+     * Dibuja una onda sinusoidal limpia en el tramo reproducido + línea fina en el restante. API 16+, cero alocaciones en onDraw.
+     */
+    static final class WavyProgressView extends View {
+        private final float s;
+        private final Paint pWave = new Paint(Paint.ANTI_ALIAS_FLAG);
+        private final Paint pTrack = new Paint(Paint.ANTI_ALIAS_FLAG);
+        private final Paint pThumb = new Paint(Paint.ANTI_ALIAS_FLAG);
+        private final android.graphics.Path path = new android.graphics.Path();
+        private float progress = 0.35f;
+        private boolean playing = false;
+        private boolean hasProgress = false;
+        private int accent = 0xFF58D8EE;
+        private int trackCol = 0x48FFFFFF;
+
+        WavyProgressView(Context c, float scale, boolean light) {
+            super(c);
+            this.s = scale > 0 ? scale : 1f;
+            pWave.setStyle(Paint.Style.STROKE);
+            pWave.setStrokeCap(Paint.Cap.ROUND);
+            pWave.setStrokeJoin(Paint.Join.ROUND);
+            pWave.setStrokeWidth(Math.max(2.2f, 2.6f * s));
+            pTrack.setStyle(Paint.Style.STROKE);
+            pTrack.setStrokeCap(Paint.Cap.ROUND);
+            pTrack.setStrokeWidth(Math.max(2.0f, 2.3f * s));
+            pThumb.setStyle(Paint.Style.FILL);
+            trackCol = light ? 0x30000000 : 0x48FFFFFF;
+            pTrack.setColor(trackCol);
+            pWave.setColor(accent);
+            pThumb.setColor(accent);
+        }
+
+        void setAccent(int color) {
+            if (accent == color) return;
+            accent = color;
+            pWave.setColor(accent);
+            pThumb.setColor(accent);
+            invalidate();
+        }
+
+        void setState(float frac, boolean isPlaying) {
+            hasProgress = frac >= 0f;
+            progress = hasProgress ? Math.max(0f, Math.min(1f, frac)) : 0.32f;
+            playing = isPlaying;
+            invalidate();
+        }
+
+        @Override protected void onDraw(Canvas c) {
+            int w = getWidth(), h = getHeight();
+            if (w <= 0 || h <= 0) return;
+            float pad = 4f * s;
+            float cy = h * 0.5f;
+            float usable = Math.max(1f, w - 2f * pad);
+            float activeEnd = pad + usable * (hasProgress ? progress : (playing ? 0.38f : 0f));
+
+            // Tramo restante recto y discreto
+            if (activeEnd < w - pad) {
+                c.drawLine(Math.max(pad, activeEnd + 4f * s), cy, w - pad, cy, pTrack);
+            }
+
+            // Tramo reproducido con onda sinusoidal Material 3 Expressive
+            if (activeEnd > pad + 2f * s) {
+                float amp = playing ? Math.min(h * 0.34f, 3.3f * s) : 0f;
+                float waveLen = Math.max(14f, 18f * s);
+                float phase = playing ? ((android.os.SystemClock.uptimeMillis() % 1800L) / 1800f) * (float) (Math.PI * 2.0) : 0f;
+                path.rewind();
+                float step = Math.max(2.5f, 3f * s);
+                boolean first = true;
+                for (float x = pad; x <= activeEnd; x += step) {
+                    float y = cy + (amp > 0f ? (float) Math.sin(((x - pad) / waveLen) * Math.PI * 2.0 - phase) * amp : 0f);
+                    if (first) { path.moveTo(x, y); first = false; }
+                    else path.lineTo(x, y);
+                }
+                float endY = cy + (amp > 0f ? (float) Math.sin(((activeEnd - pad) / waveLen) * Math.PI * 2.0 - phase) * amp : 0f);
+                path.lineTo(activeEnd, endY);
+                c.drawPath(path, pWave);
+                c.drawCircle(activeEnd, endY, Math.max(3.2f, 3.8f * s), pThumb);
+            }
+
+            if (playing) postInvalidateDelayed(90);
+        }
+    }
 }

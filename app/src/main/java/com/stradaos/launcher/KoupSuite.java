@@ -133,6 +133,7 @@ final class KoupSuite {
 
     private static Equalizer eq;
     private static BassBoost bass;
+    private static Object loudness; // android.media.audiofx.LoudnessEnhancer (API 19+)
     private static boolean dspHalOk = true;
 
     static int getDspPreset(Context c) {
@@ -170,19 +171,23 @@ final class KoupSuite {
             short minLvl = range != null && range.length >= 2 ? range[0] : -1200;
             short maxLvl = range != null && range.length >= 2 ? range[1] : 1200;
 
-            // Curvas en milibelios (normalizadas para 5 bandas típicas: 60Hz, 230Hz, 910Hz, 3.6kHz, 14kHz)
+            // Curvas notables pero limpias en milibelios (5 bandas típicas: 60Hz, 230Hz, 910Hz, 3.6kHz, 14kHz)
             int[] curve;
             short bassStrength;
+            int loudGainMb;
             if (preset == DSP_KOUP) {
-                curve = new int[]{320, 140, -60, 200, 280};
-                bassStrength = 320;
+                curve = new int[]{480, 220, -100, 300, 420};
+                bassStrength = 520;
+                loudGainMb = 250;
             } else if (preset == DSP_BASS) {
-                curve = new int[]{520, 280, -80, 120, 240};
-                bassStrength = 550;
+                curve = new int[]{780, 420, -140, 200, 360};
+                bassStrength = 780;
+                loudGainMb = 380;
             } else {
                 // DSP_VOCAL
-                curve = new int[]{-150, 80, 340, 280, 80};
+                curve = new int[]{-220, 140, 520, 420, 140};
                 bassStrength = 0;
+                loudGainMb = 300;
             }
             for (short b = 0; b < bands; b++) {
                 int idx = bands <= 1 ? 0 : Math.min(curve.length - 1, (b * (curve.length - 1)) / (bands - 1));
@@ -197,6 +202,15 @@ final class KoupSuite {
                 bass.setEnabled(bassStrength > 0);
             } catch (Throwable ignored) { }
 
+            if (android.os.Build.VERSION.SDK_INT >= 19) {
+                try {
+                    if (loudness == null) loudness = new android.media.audiofx.LoudnessEnhancer(0);
+                    android.media.audiofx.LoudnessEnhancer le = (android.media.audiofx.LoudnessEnhancer) loudness;
+                    le.setTargetGain(loudGainMb);
+                    le.setEnabled(loudGainMb > 0);
+                } catch (Throwable ignored) { }
+            }
+
             dspHalOk = true;
             return true;
         } catch (Throwable t) {
@@ -209,8 +223,16 @@ final class KoupSuite {
     static synchronized void releaseDsp() {
         try { if (eq != null) { eq.setEnabled(false); eq.release(); } } catch (Throwable ignored) { }
         try { if (bass != null) { bass.setEnabled(false); bass.release(); } } catch (Throwable ignored) { }
+        if (android.os.Build.VERSION.SDK_INT >= 19 && loudness != null) {
+            try {
+                android.media.audiofx.LoudnessEnhancer le = (android.media.audiofx.LoudnessEnhancer) loudness;
+                le.setEnabled(false);
+                le.release();
+            } catch (Throwable ignored) { }
+        }
         eq = null;
         bass = null;
+        loudness = null;
     }
 
     // ───────────────────────── Detección y Lanzamiento Seguro ─────────────────────────
@@ -309,11 +331,20 @@ final class KoupSuite {
         root.addView(grid, glp);
         root.addView(descTv);
 
-        // Tarjeta RootlessJamesDSP + Ecualizador de sistema
+        // Tarjeta RootlessJamesDSP + Ecualizador Hardware MCU de la radio
+        final String oemEq = KoupDiag.findOemEqPackage(ctx);
+        TextView note = tv(ctx, s, oemEq != null
+            ? ("Tip real: tu radio tiene chip DSP de fábrica (" + oemEq + "). Para notar el mayor cambio real en Tidal, ajusta el Ecualizador Hardware abajo o instala RootlessJamesDSP.")
+            : "Tip real: muchas radios Android saltan el EQ software en Tidal/Spotify. Si no notas diferencia, abre el Ecualizador de fábrica de la radio o instala RootlessJamesDSP.",
+            11f, KoupGT.TITANIUM, false);
+        note.setSingleLine(false);
+        note.setPadding(0, 0, 0, px(10, s));
+        root.addView(note);
+
         LinearLayout ext = new LinearLayout(ctx);
         ext.setOrientation(LinearLayout.HORIZONTAL);
         final String jdsp = findInstalled(ctx, PKGS_DSP);
-        TextView bJdsp = pillBtn(ctx, s, jdsp != null ? "Abrir RootlessJamesDSP ✓" : "Descargar RootlessJamesDSP (GitHub)", jdsp != null ? 0xFF1F9D68 : 0xFF2563EB, Color.WHITE);
+        TextView bJdsp = pillBtn(ctx, s, jdsp != null ? "Abrir RootlessJamesDSP ✓" : "RootlessJamesDSP (GitHub)", jdsp != null ? 0xFF1F9D68 : 0xFF232B3A, Color.WHITE);
         bJdsp.setOnClickListener(new View.OnClickListener() {
             public void onClick(View v) {
                 if (ref[0] != null) try { ref[0].dismiss(); } catch (Throwable ignored) { }
@@ -323,16 +354,11 @@ final class KoupSuite {
         });
         ext.addView(bJdsp, new LinearLayout.LayoutParams(0, px(40, s), 1));
 
-        TextView bSys = pillBtn(ctx, s, "Ecualizador de fábrica", Main.BTN, Main.TEXT);
+        TextView bSys = pillBtn(ctx, s, oemEq != null ? "EQ Hardware Radio ✓" : "Ecualizador de fábrica", oemEq != null ? KoupGT.AA_BLUE : Main.BTN, oemEq != null ? Color.WHITE : Main.TEXT);
         bSys.setOnClickListener(new View.OnClickListener() {
             public void onClick(View v) {
                 if (ref[0] != null) try { ref[0].dismiss(); } catch (Throwable ignored) { }
-                try {
-                    Intent i = new Intent(android.media.audiofx.AudioEffect.ACTION_DISPLAY_AUDIO_EFFECT_CONTROL_PANEL);
-                    i.putExtra(android.media.audiofx.AudioEffect.EXTRA_PACKAGE_NAME, ctx.getPackageName());
-                    i.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
-                    ctx.startActivity(i);
-                } catch (Throwable t) {
+                if (!KoupDiag.openOemEq(ctx)) {
                     Toast.makeText(ctx, "Abre la app DSP / EQ de tu radio desde Apps", Toast.LENGTH_SHORT).show();
                 }
             }
