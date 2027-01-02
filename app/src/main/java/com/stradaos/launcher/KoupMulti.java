@@ -188,13 +188,13 @@ final class KoupMulti {
             return;
         }
         final String[] arr = names.toArray(new String[0]);
-        new AlertDialog.Builder(a, dlgTheme)
+        AlertDialog d1 = new AlertDialog.Builder(a, dlgTheme)
             .setTitle("1/2 · Elige app IZQUIERDA (60 %)")
             .setItems(arr, new DialogInterface.OnClickListener() {
                 public void onClick(DialogInterface d, int w) {
                     final String leftPkg = pkgs.get(w);
                     final String leftName = names.get(w);
-                    new AlertDialog.Builder(a, dlgTheme)
+                    AlertDialog d2 = new AlertDialog.Builder(a, dlgTheme)
                         .setTitle("2/2 · App DERECHA junto a " + leftName)
                         .setItems(arr, new DialogInterface.OnClickListener() {
                             public void onClick(DialogInterface d2, int w2) {
@@ -206,9 +206,13 @@ final class KoupMulti {
                                     .apply();
                                 launchPairPkgs(a, leftPkg, rightPkg, 58, dlgTheme);
                             }
-                        }).show();
+                        }).create();
+                    Dlg.track(d2);
+                    d2.show();
                 }
-            }).show();
+            }).create();
+        Dlg.track(d1);
+        d1.show();
     }
 
     static void launchSavedCustomOrPick(Activity a, int dlgTheme) {
@@ -243,7 +247,7 @@ final class KoupMulti {
     }
 
     private static void showEnableFreeformDialog(final Activity a, int dlgTheme, final Runnable retry) {
-        new AlertDialog.Builder(a, dlgTheme)
+        AlertDialog d = new AlertDialog.Builder(a, dlgTheme)
             .setTitle("Activar Multiventana (2 o 3 apps a la vez)")
             .setMessage("Tu pantalla tiene Android " + Build.VERSION.RELEASE + " y admite abrir varias apps a la vez en ventanas libres. Solo se enciende una vez:\n\n"
                 + "1. Entra a Ajustes de la pantalla → Acerca de → toca 7 veces «Número de compilación».\n"
@@ -265,11 +269,13 @@ final class KoupMulti {
                 }
             })
             .setNegativeButton("Cerrar", null)
-            .show();
+            .create();
+        Dlg.track(d);
+        d.show();
     }
 
     private static void showLegacySplitHelp(final Activity a, final String firstPkg, int dlgTheme) {
-        new AlertDialog.Builder(a, dlgTheme)
+        AlertDialog d = new AlertDialog.Builder(a, dlgTheme)
             .setTitle("Pantalla dividida en Android " + Build.VERSION.RELEASE)
             .setMessage("Las ventanas libres múltiples (3 apps flotantes) requieren Android 9 o superior.\n\n"
                 + "En esta radio igualmente puedes:\n"
@@ -279,7 +285,9 @@ final class KoupMulti {
                 public void onClick(DialogInterface d, int w) { launchFull(a, firstPkg); }
             })
             .setNegativeButton("Cerrar", null)
-            .show();
+            .create();
+        Dlg.track(d);
+        d.show();
     }
 
     /** Diálogo elegante de Multiventana rápida desde la barra lateral Coolwalk. */
@@ -332,6 +340,7 @@ final class KoupMulti {
         root.addView(scroll, new LinearLayout.LayoutParams(-1, 0, 1));
         AlertDialog d = new AlertDialog.Builder(a, dlgTheme).setView(root).create();
         ref[0] = d;
+        Dlg.track(d);
         d.show();
     }
 

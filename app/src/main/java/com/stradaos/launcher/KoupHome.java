@@ -336,6 +336,7 @@ final class KoupHome {
         root.addView(scroll, new LinearLayout.LayoutParams(-1, 0, 1));
         AlertDialog d = new AlertDialog.Builder(ctx, dlgTheme).setView(root).create();
         ref[0] = d;
+        Dlg.track(d);
         d.show();
         try {
             if (d.getWindow() != null) {

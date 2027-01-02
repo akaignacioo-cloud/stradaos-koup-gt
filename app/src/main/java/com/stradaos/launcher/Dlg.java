@@ -106,6 +106,25 @@ class Dlg extends AlertDialog {
 
     private static void changed() { Runnable r = onChange; if (r != null) r.run(); }
 
+    /** Registra un AlertDialog externo (KoupDiag, KoupSuite, etc.) para que Waze/Maps se esconda detrás. */
+    static void track(AlertDialog d) { track(d, null); }
+
+    static void track(AlertDialog d, final DialogInterface.OnDismissListener extraDismiss) {
+        if (d == null) return;
+        final boolean[] held = {false};
+        d.setOnShowListener(new DialogInterface.OnShowListener() {
+            public void onShow(DialogInterface di) {
+                if (!held[0]) { held[0] = true; open++; changed(); }
+            }
+        });
+        d.setOnDismissListener(new DialogInterface.OnDismissListener() {
+            public void onDismiss(DialogInterface di) {
+                if (held[0]) { held[0] = false; open = Math.max(0, open - 1); changed(); }
+                if (extraDismiss != null) extraDismiss.onDismiss(di);
+            }
+        });
+    }
+
     private int px(float v) { return (int) (v * S); }
 
     private TextView text(CharSequence t, float size, int color, boolean bold) {

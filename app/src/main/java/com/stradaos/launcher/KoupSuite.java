@@ -149,9 +149,11 @@ final class KoupSuite {
         return "Flat";
     }
 
-    /** Aplica el perfil DSP guardado al motor de audio global de Android (seguro si la radio bloquea sesión 0). */
+    /** Aplica el perfil DSP guardado solo si no es Flat (nunca toca sesión 0 cuando está apagado para no interferir con ZLink/Radio). */
     static synchronized void applySavedDsp(Context c) {
-        applyDspPreset(c, getDspPreset(c), false);
+        int preset = getDspPreset(c);
+        if (preset == DSP_OFF) return;
+        applyDspPreset(c, preset, false);
     }
 
     static synchronized boolean applyDspPreset(Context c, int preset, boolean save) {
@@ -368,8 +370,28 @@ final class KoupSuite {
         ext.addView(bSys, slp);
         root.addView(ext);
 
+        TextView bFix = pillBtn(ctx, s, "Liberar Audio (Fix ZLink / Radio FM)", 0xFF1F2735, 0xFF34D399);
+        bFix.setOnClickListener(new View.OnClickListener() {
+            public void onClick(View v) {
+                active[0] = DSP_OFF;
+                applyDspPreset(ctx, DSP_OFF, true);
+                AudioGuard.setEnabled(ctx, false);
+                for (int k = 0; k < btns.length; k++) {
+                    boolean a = k == DSP_OFF;
+                    btns[k].setBackground(round(a ? KoupGT.AA_BLUE : Main.BTN, 10, s, 0));
+                    btns[k].setTextColor(a ? Color.WHITE : Main.TEXT);
+                }
+                descTv.setText("Audio 100 % liberado (EQ global apagado y AudioGuard OFF) · ZLink y Radio FM sin interferencias.");
+                Toast.makeText(ctx, "Audio liberado · Sin conflictos con ZLink ni Radio FM", Toast.LENGTH_SHORT).show();
+            }
+        });
+        LinearLayout.LayoutParams flp = new LinearLayout.LayoutParams(-1, px(38, s));
+        flp.topMargin = px(8, s);
+        root.addView(bFix, flp);
+
         AlertDialog d = new AlertDialog.Builder(ctx, dlgTheme).setView(root).create();
         ref[0] = d;
+        Dlg.track(d);
         d.show();
     }
 
@@ -443,6 +465,7 @@ final class KoupSuite {
         root.addView(scroll, new LinearLayout.LayoutParams(-1, 0, 1));
         AlertDialog d = new AlertDialog.Builder(ctx, dlgTheme).setView(root).create();
         ref[0] = d;
+        Dlg.track(d);
         d.show();
         try {
             if (d.getWindow() != null) {

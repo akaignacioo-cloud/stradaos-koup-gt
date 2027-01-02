@@ -625,12 +625,12 @@ final class KoupGT {
 
     // ───────────────────────── Android Auto 2026/2027 Material 3 Expressive ─────────────────────────
 
-    /** Fondo flotante translúcido estilo Android Auto 2026/2027 (sobre mapa borde a borde). */
+    /** Fondo opaco estilo Android Auto 2026/2027 (cero mezcla alfa/overdraw en GPUs de radios Android). */
     static android.graphics.drawable.GradientDrawable aaFloatBg(boolean light, float radDp, float s) {
         android.graphics.drawable.GradientDrawable g = new android.graphics.drawable.GradientDrawable();
-        g.setColor(light ? 0xEEF4F7FC : 0xE611141B);
+        g.setColor(light ? 0xFFF4F7FC : 0xFF141820);
         g.setCornerRadius(radDp * s);
-        g.setStroke(Math.max(1, Math.round(s)), light ? 0x22000000 : 0x28FFFFFF);
+        g.setStroke(Math.max(1, Math.round(s)), light ? 0x22000000 : 0x26FFFFFF);
         return g;
     }
 
@@ -670,7 +670,7 @@ final class KoupGT {
         return android.graphics.Color.HSVToColor(hsv);
     }
 
-    /** Tarjeta flotante de Música Material 3 Expressive con degradado dinámico de carátula. */
+    /** Tarjeta flotante de Música Material 3 Expressive con degradado dinámico de carátula (100 % opaca para 60 fps). */
     static final class MediaExpressiveBg extends android.graphics.drawable.Drawable {
         private final Paint fill = new Paint(Paint.ANTI_ALIAS_FLAG);
         private final Paint stroke = new Paint(Paint.ANTI_ALIAS_FLAG);
@@ -695,7 +695,7 @@ final class KoupGT {
             invalidateSelf();
         }
 
-        private int shade(int c, float lumFactor, int alpha) {
+        private int shade(int c, float lumFactor) {
             float[] hsv = new float[3];
             android.graphics.Color.colorToHSV(c, hsv);
             if (light) {
@@ -705,15 +705,15 @@ final class KoupGT {
                 hsv[1] = Math.min(0.62f, Math.max(0.24f, hsv[1] * 0.85f));
                 hsv[2] = Math.max(0.11f, Math.min(0.36f, lumFactor));
             }
-            return (alpha << 24) | (android.graphics.Color.HSVToColor(hsv) & 0x00FFFFFF);
+            return 0xFF000000 | (android.graphics.Color.HSVToColor(hsv) & 0x00FFFFFF);
         }
 
         private void rebuildShader() {
             if (rf.width() <= 0 || rf.height() <= 0) return;
-            int cTop = shade(seed, light ? 0.35f : 0.33f, light ? 0xF2 : 0xEB);
-            int cBot = shade(seed, light ? 0.85f : 0.15f, light ? 0xF5 : 0xF2);
+            int cTop = shade(seed, light ? 0.35f : 0.33f);
+            int cBot = shade(seed, light ? 0.85f : 0.15f);
             fill.setShader(new LinearGradient(rf.left, rf.top, rf.right * 0.35f, rf.bottom, cTop, cBot, Shader.TileMode.CLAMP));
-            stroke.setColor(light ? 0x22000000 : 0x2EFFFFFF);
+            stroke.setColor(light ? 0x22000000 : 0x2CFFFFFF);
         }
 
         @Override protected void onBoundsChange(Rect b) {
@@ -729,12 +729,12 @@ final class KoupGT {
 
         @Override public void setAlpha(int a) { }
         @Override public void setColorFilter(android.graphics.ColorFilter f) { }
-        @Override public int getOpacity() { return android.graphics.PixelFormat.TRANSLUCENT; }
+        @Override public int getOpacity() { return android.graphics.PixelFormat.OPAQUE; }
     }
 
     /**
      * Barra de progreso ondulada auténtica de Android Auto 16–18.3 (Material 3 Expressive «Wavy Seek Bar»).
-     * Dibuja una onda sinusoidal limpia en el tramo reproducido + línea fina en el restante. API 16+, cero alocaciones en onDraw.
+     * v2.66: cero bucles de redibujo en segundo plano (solo repinta cuando avanza la canción 1 vez/s → 0 % lag).
      */
     static final class WavyProgressView extends View {
         private final float s;
@@ -774,8 +774,11 @@ final class KoupGT {
         }
 
         void setState(float frac, boolean isPlaying) {
-            hasProgress = frac >= 0f;
-            progress = hasProgress ? Math.max(0f, Math.min(1f, frac)) : 0.32f;
+            boolean nextHas = frac >= 0f;
+            float nextProg = nextHas ? Math.max(0f, Math.min(1f, frac)) : 0.32f;
+            if (hasProgress == nextHas && playing == isPlaying && Math.abs(progress - nextProg) < 0.004f) return;
+            hasProgress = nextHas;
+            progress = nextProg;
             playing = isPlaying;
             invalidate();
         }
@@ -793,13 +796,13 @@ final class KoupGT {
                 c.drawLine(Math.max(pad, activeEnd + 4f * s), cy, w - pad, cy, pTrack);
             }
 
-            // Tramo reproducido con onda sinusoidal Material 3 Expressive
+            // Tramo reproducido con onda sinusoidal Material 3 Expressive (sin postInvalidateDelayed: 0 lag)
             if (activeEnd > pad + 2f * s) {
-                float amp = playing ? Math.min(h * 0.34f, 3.3f * s) : 0f;
+                float amp = playing ? Math.min(h * 0.34f, 3.2f * s) : 0f;
                 float waveLen = Math.max(14f, 18f * s);
-                float phase = playing ? ((android.os.SystemClock.uptimeMillis() % 1800L) / 1800f) * (float) (Math.PI * 2.0) : 0f;
+                float phase = playing ? (progress * 18f) : 0f;
                 path.rewind();
-                float step = Math.max(2.5f, 3f * s);
+                float step = Math.max(3f, 3.5f * s);
                 boolean first = true;
                 for (float x = pad; x <= activeEnd; x += step) {
                     float y = cy + (amp > 0f ? (float) Math.sin(((x - pad) / waveLen) * Math.PI * 2.0 - phase) * amp : 0f);
@@ -811,8 +814,6 @@ final class KoupGT {
                 c.drawPath(path, pWave);
                 c.drawCircle(activeEnd, endY, Math.max(3.2f, 3.8f * s), pThumb);
             }
-
-            if (playing) postInvalidateDelayed(90);
         }
     }
 

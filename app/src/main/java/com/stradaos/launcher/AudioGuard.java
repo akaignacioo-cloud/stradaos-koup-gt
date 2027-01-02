@@ -17,15 +17,14 @@ import android.view.KeyEvent;
 import android.widget.Toast;
 
 /**
- * Protector «Anti-Corte Tidal / Música» para radios Android (evita silencios tras 2–3 canciones / ~5 min).
+ * Protector opcional de Wi-Fi/RAM para apps de streaming locales en la radio (desactivado por defecto en v2.66).
  *
- * Qué hace activamente en segundo plano:
- *  1. Mantiene Wi-Fi en alto rendimiento (WIFI_MODE_FULL_HIGH_PERF) y CPU sin modo suspensión (PARTIAL_WAKE_LOCK)
- *     mientras la música está sonando, evitando que Android corte el socket de streaming de Tidal a los 5 min.
- *  2. Vigila la memoria libre: si la radio baja de ~220 MB libres mientras suena música, libera cachés del mapa
- *     y foto del launcher para que Android no cierre Tidal (com.aspiro.tidal) por falta de RAM.
- *  3. Auto-reanudación inteligente (1 solo intento por corte inesperado): si la música llevaba >= 12 s sonando y
- *     se corta sin que el usuario haya presionado Pausa, libera RAM y envía KEYCODE_MEDIA_PLAY tras ~4,5 s.
+ * v2.66 (Fix ZLink + Radio FM):
+ *  - Desactivado por defecto para no interferir con ZLink, CarPlay, Android Auto ni la Radio FM del MCU.
+ *  - Se eliminó por completo el envío automático de KEYCODE_MEDIA_PLAY, que podía robar el foco de audio
+ *    entre ZLink y Radio FM al pausar o cambiar de fuente.
+ *  - Si el usuario lo activa manualmente para Tidal instalado en la propia radio, solo mantiene Wi-Fi
+ *    en alto rendimiento y libera caché de tiles del mapa si la RAM libre cae bajo 200 MB (sin borrar CarPhoto).
  *
  * Compatible con Android 4.1+ (API 16), Java 8 sin lambdas.
  */
@@ -38,25 +37,25 @@ final class AudioGuard {
     private static final Handler h = new Handler(Looper.getMainLooper());
     private static Context appCtx;
     private static boolean running;
-    private static boolean enabled = true;
+    private static boolean enabled = false;
 
     private static WifiManager.WifiLock wifiLock;
     private static PowerManager.WakeLock wakeLock;
 
-    private static long playStartMs;
     private static long silentSinceMs;
-    private static long userPausedUntilMs;
-    private static long lastRescueMs;
     private static long lastTrimMs;
     private static long boostUntilMs;
-    private static boolean armedForDrop;
-    private static boolean rescuedThisDrop;
 
     private static final Runnable tick = new Runnable() {
         public void run() {
             if (!running || appCtx == null) return;
+            if (!enabled) {
+                running = false;
+                releaseLocks();
+                return;
+            }
             try { step(); } catch (Throwable ignored) { }
-            h.postDelayed(this, 3000L);
+            h.postDelayed(this, 8000L);
         }
     };
 
@@ -64,11 +63,15 @@ final class AudioGuard {
         if (ctx == null) return;
         appCtx = ctx.getApplicationContext();
         SharedPreferences p = appCtx.getSharedPreferences("launcher", Context.MODE_PRIVATE);
-        enabled = p.getBoolean(PREF_ENABLED, true);
+        enabled = p.getBoolean(PREF_ENABLED, false);
+        if (!enabled) {
+            stop();
+            return;
+        }
         if (!running) {
             running = true;
             h.removeCallbacks(tick);
-            h.postDelayed(tick, 3000L);
+            h.postDelayed(tick, 8000L);
         }
     }
 
@@ -80,7 +83,7 @@ final class AudioGuard {
 
     static boolean isEnabled(Context ctx) {
         if (ctx == null) return enabled;
-        return ctx.getSharedPreferences("launcher", Context.MODE_PRIVATE).getBoolean(PREF_ENABLED, true);
+        return ctx.getSharedPreferences("launcher", Context.MODE_PRIVATE).getBoolean(PREF_ENABLED, false);
     }
 
     static void setEnabled(Context ctx, boolean on) {
@@ -88,24 +91,22 @@ final class AudioGuard {
         if (ctx != null) {
             ctx.getSharedPreferences("launcher", Context.MODE_PRIVATE).edit().putBoolean(PREF_ENABLED, on).apply();
         }
-        if (!on) {
-            armedForDrop = false;
-            releaseLocks();
+        if (on) {
+            if (ctx != null) start(ctx);
+        } else {
+            stop();
         }
     }
 
-    /** Llamar cuando el usuario toca Pausa/Play manualmente en StradaOS para nunca pelear contra una pausa voluntaria. */
+    /** Mantenido por compatibilidad con controles multimedia manuales. */
     static void notifyUserMediaToggle() {
-        userPausedUntilMs = SystemClock.uptimeMillis() + 20000L;
-        armedForDrop = false;
-        rescuedThisDrop = false;
-        playStartMs = 0L;
+        silentSinceMs = 0L;
     }
 
-    /** Activa protección inmediata durante 3 minutos al lanzar Tidal / música para proteger el arranque del stream. */
+    /** Solo actúa si el usuario activó explícitamente AudioGuard para apps de música locales. */
     static void armForMusicLaunch(Context ctx) {
-        if (ctx != null) start(ctx);
-        if (!enabled) return;
+        if (ctx == null || !isEnabled(ctx)) return;
+        start(ctx);
         boostUntilMs = SystemClock.uptimeMillis() + 180000L;
         acquireLocks();
         trimLauncherMemory();
@@ -124,50 +125,28 @@ final class AudioGuard {
 
         if (active) {
             silentSinceMs = 0L;
-            rescuedThisDrop = false;
-            if (playStartMs == 0L) playStartMs = now;
-            if (now - playStartMs >= 12000L && now >= userPausedUntilMs) {
-                armedForDrop = true;
-            }
             acquireLocks();
             maybeTrimLowRam(now);
             return;
         }
 
-        // Música no activa en este tick
-        playStartMs = 0L;
         if (silentSinceMs == 0L) silentSinceMs = now;
 
-        // Si estaba sonando continuamente y se cayó de la nada (sin que el usuario tocara Pausa)
-        if (armedForDrop && !rescuedThisDrop && now >= userPausedUntilMs
-            && (now - silentSinceMs) >= 4500L && (now - lastRescueMs) >= 35000L) {
-            rescuedThisDrop = true;
-            armedForDrop = false;
-            lastRescueMs = now;
-            acquireLocks();
-            trimLauncherMemory();
-            sendMediaPlay(am);
-            try {
-                Toast.makeText(appCtx, "Anti-corte: reanudando música…", Toast.LENGTH_SHORT).show();
-            } catch (Throwable ignored) { }
-            return;
-        }
-
-        // Soltar bloqueos tras 2 min en silencio real (ahorra recursos cuando está estacionado sin música)
-        if (now > boostUntilMs && (now - silentSinceMs) > 120000L) {
+        // Soltar bloqueos tras 90 s en silencio real sin inyectar nunca teclas multimedia a ZLink/Radio FM
+        if (now > boostUntilMs && (now - silentSinceMs) > 90000L) {
             releaseLocks();
         }
     }
 
     private static void maybeTrimLowRam(long now) {
-        if (now - lastTrimMs < 60000L) return;
+        if (now - lastTrimMs < 90000L) return;
         try {
             ActivityManager act = (ActivityManager) appCtx.getSystemService(Context.ACTIVITY_SERVICE);
             if (act == null) return;
             ActivityManager.MemoryInfo mi = new ActivityManager.MemoryInfo();
             act.getMemoryInfo(mi);
             long availMb = mi.availMem / (1024L * 1024L);
-            if (mi.lowMemory || availMb < 240L) {
+            if (mi.lowMemory || availMb < 200L) {
                 lastTrimMs = now;
                 trimLauncherMemory();
             }
@@ -176,7 +155,6 @@ final class AudioGuard {
 
     static void trimLauncherMemory() {
         try { LiveMapView.trimMemory(60); } catch (Throwable ignored) { }
-        try { CarPhoto.clearCache(); } catch (Throwable ignored) { }
     }
 
     @SuppressWarnings("deprecation")
@@ -211,25 +189,6 @@ final class AudioGuard {
     private static void releaseLocks() {
         try { if (wifiLock != null && wifiLock.isHeld()) wifiLock.release(); } catch (Throwable ignored) { }
         try { if (wakeLock != null && wakeLock.isHeld()) wakeLock.release(); } catch (Throwable ignored) { }
-    }
-
-    private static void sendMediaPlay(AudioManager am) {
-        try {
-            long t = SystemClock.uptimeMillis();
-            KeyEvent down = new KeyEvent(t, t, KeyEvent.ACTION_DOWN, KeyEvent.KEYCODE_MEDIA_PLAY, 0);
-            KeyEvent up = new KeyEvent(t, t, KeyEvent.ACTION_UP, KeyEvent.KEYCODE_MEDIA_PLAY, 0);
-            if (Build.VERSION.SDK_INT >= 19) {
-                am.dispatchMediaKeyEvent(down);
-                am.dispatchMediaKeyEvent(up);
-            } else {
-                Intent i1 = new Intent(Intent.ACTION_MEDIA_BUTTON);
-                i1.putExtra(Intent.EXTRA_KEY_EVENT, down);
-                appCtx.sendOrderedBroadcast(i1, null);
-                Intent i2 = new Intent(Intent.ACTION_MEDIA_BUTTON);
-                i2.putExtra(Intent.EXTRA_KEY_EVENT, up);
-                appCtx.sendOrderedBroadcast(i2, null);
-            }
-        } catch (Throwable ignored) { }
     }
 
     /** Abre directamente los ajustes de batería / app de Tidal para dejarla «Sin restricciones». */

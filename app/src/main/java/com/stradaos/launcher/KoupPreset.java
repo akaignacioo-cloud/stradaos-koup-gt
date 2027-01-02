@@ -26,10 +26,27 @@ final class KoupPreset {
 
     static final String ASSET_CAR = "koup_gt_car.png";
     private static final String SEED_KEY = "koup_seeded_v1";
+    private static final String AUDIO_FIX_V266 = "koup_audio_fix_v266";
 
     static void initIfNeeded(Context ctx, SharedPreferences prefs) {
         if (prefs == null) return;
         ensureCarPhoto(ctx);
+        // Migración única v2.66: apagar AudioGuard, EQ global sesión 0 y servidor QR en segundo plano
+        // para eliminar conflictos de audio con ZLink / Radio FM y reducir consumo de CPU/RAM al encender.
+        if (!prefs.getBoolean(AUDIO_FIX_V266, false)) {
+            SharedPreferences.Editor fix = prefs.edit();
+            fix.putBoolean(AUDIO_FIX_V266, true);
+            fix.putBoolean(AudioGuard.PREF_ENABLED, false);
+            fix.putInt("koup_dsp_preset", KoupSuite.DSP_OFF);
+            fix.putBoolean("kc_enabled", false);
+            if (!prefs.contains("koup_map_src")) fix.putString("koup_map_src", "auto");
+            if (ctx != null && KoupSuite.findInstalled(ctx, new String[]{"com.waze"}) != null) {
+                if (!prefs.contains("nav_app")) fix.putString("nav_app", "com.waze");
+            }
+            fix.apply();
+            KoupSuite.releaseDsp();
+            AudioGuard.stop();
+        }
         if (prefs.getBoolean(SEED_KEY, false)) return;
 
         SharedPreferences.Editor e = prefs.edit();

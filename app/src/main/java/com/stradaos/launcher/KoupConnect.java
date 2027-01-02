@@ -67,8 +67,8 @@ final class KoupConnect {
     private static volatile float lastSpeedKmh;
 
     static boolean isEnabled(Context c) {
-        try { return c.getSharedPreferences("launcher", Context.MODE_PRIVATE).getBoolean("kc_enabled", true); }
-        catch (Throwable t) { return true; }
+        try { return c.getSharedPreferences("launcher", Context.MODE_PRIVATE).getBoolean("kc_enabled", false); }
+        catch (Throwable t) { return false; }
     }
 
     static void setEnabled(Context c, boolean on) {
@@ -76,6 +76,13 @@ final class KoupConnect {
         catch (Throwable ignored) { }
         if (on) start(c, actionHost);
         else stop();
+    }
+
+    /** Vincula el contexto sin abrir sockets ni hilos al arrancar (el servidor solo arranca al abrir QR o si el usuario lo dejó ON). */
+    static void bind(Context c, ActionHost host) {
+        if (c != null) appCtx = c.getApplicationContext();
+        if (host != null) actionHost = host;
+        if (appCtx != null && isEnabled(appCtx)) start(appCtx, host);
     }
 
     static String getPin(Context c) {
@@ -448,7 +455,8 @@ final class KoupConnect {
 
     /** Diálogo táctil con código QR escaneable, URL, PIN de 4 dígitos y control ON/OFF. */
     static void showDialog(final Context ctx, final float s, final int dlgTheme) {
-        if (isEnabled(ctx) && !isRunning()) start(ctx, actionHost);
+        if (!isEnabled(ctx)) setEnabled(ctx, true);
+        else if (!isRunning()) start(ctx, actionHost);
         final AlertDialog[] ref = new AlertDialog[1];
 
         LinearLayout root = new LinearLayout(ctx);
@@ -545,6 +553,7 @@ final class KoupConnect {
         refresh[0].run();
         AlertDialog d = new AlertDialog.Builder(ctx, dlgTheme).setView(root).create();
         ref[0] = d;
+        Dlg.track(d);
         d.show();
     }
 

@@ -210,11 +210,11 @@ public class Main extends Activity {
         getWindow().setBackgroundDrawable(new ColorDrawable(BG));
         prefs = getSharedPreferences("launcher", MODE_PRIVATE);
         PerfOpt.init(this, prefs);
-        AudioGuard.start(this);
+        KoupPreset.initIfNeeded(this, prefs);
+        if (AudioGuard.isEnabled(this)) AudioGuard.start(this);
         KoupTrip.init(this);
         KoupSuite.applySavedDsp(this);
-        KoupConnect.start(this, koupConnectHost);
-        KoupPreset.initIfNeeded(this, prefs);
+        KoupConnect.bind(this, koupConnectHost);
         I18n.init(this, prefs);
         Mirage.init(this, prefs);
         Trial.refresh(this, false);              // 2.51: interruptor de la prueba de temas (prueba.json)
@@ -2118,19 +2118,25 @@ public class Main extends Activity {
         mapH = cardH;
         insL = insR = 0;
         }
-        if (premium && (Prem.cristal() || Prem.halo()) && !vertical) {
-            // Cristal y Halo: el mapa va de borde a borde, también en pantallas más altas (1280×800) o apenas más anchas
+        if (premium && (Prem.cristal() || Prem.halo() || Prem.koup()) && !vertical) {
+            // Cristal, Halo y Koup GT: ocupan toda la pantalla también en pantallas anchas/altas (1280×720, 1280×800)
             ex = Math.max(0f, W / s - 1024);
             boardH = dh = H / s;
         }
         if (vertical) dh = boardH;
         if (premium) premiumMetrics(); else layoutColumns();
         if (premium) {
-            // fondo con el arco difuminado y el grano (pintado una vez, a media resolución)
-            premBg = Prem.background(Math.max(1, W), Math.max(1, H), LIGHT, RED);
-            android.graphics.drawable.BitmapDrawable ab = new android.graphics.drawable.BitmapDrawable(getResources(), premBg);
             premBgHolder = sim > 0 && root.getChildCount() > 0 ? root.getChildAt(0) : root;
-            premBgHolder.setBackground(ab);
+            if (Prem.koup()) {
+                // Koup GT v2.66: fondo sólido opaco (cero bitmap difuminado + cero overdraw para máxima fluidez)
+                premBg = null;
+                premBgHolder.setBackground(new ColorDrawable(LIGHT ? 0xFFE8EDF3 : 0xFF0A0C10));
+            } else {
+                // fondo con el arco difuminado y el grano (pintado una vez, a media resolución)
+                premBg = Prem.background(Math.max(1, W), Math.max(1, H), LIGHT, RED);
+                android.graphics.drawable.BitmapDrawable ab = new android.graphics.drawable.BitmapDrawable(getResources(), premBg);
+                premBgHolder.setBackground(ab);
+            }
             // Evitar doble pintado (overdraw) de toda la pantalla en GPUs de radios Android
             if (sim == 0) getWindow().setBackgroundDrawable(null);
             else getWindow().setBackgroundDrawable(new ColorDrawable(Color.BLACK));
@@ -5489,6 +5495,8 @@ public class Main extends Activity {
     private KoupGT.MediaExpressiveBg koupMediaBg;
     private KoupGT.WavyProgressView koupWavyBar;
     private GradientDrawable koupPlayPillBg;
+    private Bitmap koupLastArtRef;
+    private int koupLastSeed = 0xFF1A4E5E;
     private TextView koupObdTitle, koupObd1, koupObd2, koupObd3, koupObdL1, koupObdL2, koupObdL3;
     private TextView koupRailWxTv, koupContextSub, koupContextWx, koupTripDistTv, koupTripMaxTv, koupTripAvgTv, koupTripTimeTv;
     private ImageView koupRailWxIc;
@@ -5548,11 +5556,87 @@ public class Main extends Activity {
         return m < 0 || m > 3 ? 0 : m;
     }
 
+    /** Fuente del panel izquierdo en Modo 0: "waze" (por defecto si está instalado), "maps", "custom" o "internal". */
+    private String koupMapSource() {
+        String src = prefs.getString("koup_map_src", "auto");
+        if (src == null || src.length() == 0 || "auto".equals(src)) {
+            if (installed("com.waze")) return "waze";
+            String mh = prefs.getString("map_home", "");
+            if (mh.length() > 0 && installed(mh)) return "com.google.android.apps.maps".equals(mh) ? "maps" : "custom";
+            return "internal";
+        }
+        return src;
+    }
+
+    /** ¿El panel izquierdo está en modo ventana embebida (Waze / Maps) en Android 9+? Sin LiveMapView debajo (ahorra RAM y GPU). */
+    private boolean koupWazeSlotActive() {
+        if (!MapWin.possible()) return false;
+        String src = koupMapSource();
+        if ("internal".equals(src)) return false;
+        if ("waze".equals(src)) return installed("com.waze");
+        if ("maps".equals(src)) return installed("com.google.android.apps.maps");
+        String mh = prefs.getString("map_home", "");
+        return mh.length() > 0 && installed(mh);
+    }
+
+    private void koupSelectMapSource(String src, boolean interactive) {
+        if (src == null) src = "internal";
+        SharedPreferences.Editor ed = prefs.edit();
+        ed.putString("koup_map_src", src);
+        ed.putInt("koup_left_mode", 0);
+        if ("waze".equals(src)) ed.putString("map_home", "com.waze");
+        else if ("maps".equals(src)) ed.putString("map_home", "com.google.android.apps.maps");
+        else if ("internal".equals(src)) ed.putString("map_home", "");
+        ed.apply();
+
+        if ("internal".equals(src)) {
+            winWant = false;
+            if (winShown) winCover();
+            rebuild();
+            return;
+        }
+        String pkg = "maps".equals(src) ? "com.google.android.apps.maps" : "com.waze";
+        String lbl = "maps".equals(src) ? "Google Maps" : "Waze";
+        if (!installed(pkg)) {
+            toast(lbl + " no está instalado en esta pantalla");
+            return;
+        }
+        if (!MapWin.possible()) {
+            launchPkg(pkg);
+            return;
+        }
+        if (!winOk()) {
+            winWant = false;
+            if (winShown) winCover();
+            rebuild();
+            if (interactive) winHelp();
+            return;
+        }
+        winLast = null;
+        winFails = 0;
+        winWant = true;
+        rebuild();
+        winSoon(220);
+    }
+
     private void setKoupLeftMode(int mode) {
         if (mode < 0 || mode > 3) mode = 0;
-        if (prefs.getInt("koup_left_mode", 0) == mode) return;
+        if (prefs.getInt("koup_left_mode", 0) == mode) {
+            if (mode == 0 && winReady() && !winShown) {
+                winWant = true;
+                winFails = 0;
+                winSoon(40);
+            }
+            return;
+        }
+        if (mode != 0 && winShown) winCover();
         prefs.edit().putInt("koup_left_mode", mode).apply();
         rebuild();
+        if (mode == 0 && winReady()) {
+            winWant = true;
+            winFails = 0;
+            winSoon(240);
+        }
     }
 
     private void openGemini() {
@@ -5565,7 +5649,6 @@ public class Main extends Activity {
 
     private void openYouTube() {
         PerfOpt.boostForAndroidAuto(this);
-        iconCache.clear();
         if (launchSaved("youtube")) return;
         for (String p : KoupSuite.PKGS_OPEN_YOUTUBE) {
             if (launchPkg(p)) return;
@@ -5602,7 +5685,6 @@ public class Main extends Activity {
 
     private void openTidalBoosted() {
         AudioGuard.armForMusicLaunch(this);
-        iconCache.clear();
         if (launchPkg(AudioGuard.PKG_TIDAL)) return;
         toast("Tidal no está instalado en esta pantalla · Abriendo tu app de música");
         openMusicApp();
@@ -5617,7 +5699,6 @@ public class Main extends Activity {
 
     private void openQuickMusicPkg(String pkg, String label) {
         AudioGuard.armForMusicLaunch(this);
-        iconCache.clear();
         if (launchPkg(pkg)) return;
         toast(label + " no está instalado en esta pantalla");
         openMusicApp();
@@ -5625,7 +5706,6 @@ public class Main extends Activity {
 
     private void openYtMusicOrOpenSource() {
         AudioGuard.armForMusicLaunch(this);
-        iconCache.clear();
         for (String p : KoupSuite.PKGS_OPEN_YTMUSIC) {
             if (launchPkg(p)) return;
         }
@@ -5689,11 +5769,11 @@ public class Main extends Activity {
             kgMusH = boardH - pad - kgMusY;
         }
 
-        // Mapa borde a borde 100 % pantalla completa en modo 0 (Android Auto 2026/2027)
-        mapX = 0;
-        mapY = 0;
-        mapW = W0;
-        mapH = boardH;
+        // Acotado estrictamente al panel izquierdo (cero overdraw debajo de la barra o tarjetas derechas)
+        mapX = kgHeroX;
+        mapY = kgHeroY;
+        mapW = kgHeroW;
+        mapH = Math.max(160f, kgHeroH - 54f);
         cardH = mapH; rowY = mapY; insL = insR = 0;
         carX = audX = 16; audW = 248;
     }
@@ -5705,6 +5785,7 @@ public class Main extends Activity {
         koupMediaBg = null;
         koupWavyBar = null;
         koupPlayPillBg = null;
+        koupLastArtRef = null;
         koupRailWxTv = null; koupRailWxIc = null;
         koupContextSub = null; koupContextWx = null;
         koupObdTitle = null; koupObd1 = null; koupObd2 = null; koupObd3 = null;
@@ -5721,59 +5802,149 @@ public class Main extends Activity {
 
         int mode = koupLeftMode();
 
-        // 1) Capa base: en Modo 0 (Android Auto 2026/2027 por defecto), el mapa en vivo llena 100 % borde a borde
+        // 1) Barra lateral izquierda estilo Android Auto 2026/2027 (opaca, 0 overdraw)
+        buildKoupAaTaskbar(mode);
+
+        // 2) Panel protagonista izquierdo:
+        //    Modo 0: Waze en vivo embebido (sin LiveMapView consumiendo RAM/GPU) o mapa liviano acotado + barra inferior rápida
+        //    Modos 1/2/3: Mi Koup 3D / Viaje / Multi
         if (mode == 0) {
-            buildKoupEdgeMap();
+            float barH = 46f;
+            float slotH = Math.max(150f, kgHeroH - barH - 8f);
+            if (koupWazeSlotActive()) {
+                buildKoupWazeStage(kgHeroX, kgHeroY, kgHeroW, slotH);
+            } else {
+                buildKoupBoundedMap(kgHeroX, kgHeroY, kgHeroW, slotH);
+            }
+            buildKoupAaBottomBar(kgHeroX, kgHeroY + slotH + 8f, kgHeroW, barH);
         } else {
-            // En modos secundarios (1=Mi Koup, 2=Viaje, 3=Apps/Multi), tarjeta protagonista limpia a la izquierda
             buildKoupHeroSecondary(mode);
-        }
-
-        // 2) Barra flotante izquierda estilo Android Auto 2026/2027 (reloj, 4 apps circulares, Gemini y botón 9 puntos)
-        View railView = buildKoupAaTaskbar(mode);
-
-        // 3) Controles flotantes del mapa en Modo 0 (tira rápida + zoom, banner verde giro a giro / buscador, velocidad/viaje)
-        View toolStrip = null, zoomPill = null, bottomPill = null;
-        if (mode == 0) {
-            View[] mapFloats = buildKoupAaMapOverlays();
-            toolStrip = mapFloats[0];
-            zoomPill = mapFloats[1];
-            bottomPill = mapFloats[2];
-        } else {
-            // En modos 1/2/3 aseguramos vistas de velocidad para showSpeed()
             if (speedTv == null) speedTv = tv("0", 14, TEXT, true);
             if (gpsTv == null) gpsTv = tv("GPS", 11, MUTED, false);
         }
 
-        // 4) Columna derecha flotante estilo Android Auto Material 3 Expressive:
-        //    Arriba: tarjeta contextual Koup + 2 botones cápsula (Mi Koup / Portón)
-        //    Abajo: reproductor con tinte dinámico de carátula, barra ondulada y botón cápsula Play/Pausa
-        View topCard = buildKoupAaContextCard(mode, kgRightX, kgNavY, kgRightW, kgNavH);
-        View musCard = buildKoupAaMediaCard(kgRightX, kgMusY, kgRightW, kgMusH);
-
-        // Avisar al mapa dónde flotan las cápsulas para que los nombres de calles nunca se tapen
-        if (liveMap != null) {
-            liveMap.setFloating(railView, toolStrip, zoomPill, navHud, mapTagBox, bottomPill, topCard, musCard);
-        }
+        // 3) Columna derecha fija estilo Android Auto Material 3 Expressive:
+        //    Arriba: foto real del Kia Cerato Koup 2.0 2015 plateado + Mi Koup / Portón
+        //    Abajo: reproductor con tinte dinámico cacheado, barra ondulada sin bucle 11fps y cápsula Play/Pausa
+        buildKoupAaContextCard(mode, kgRightX, kgNavY, kgRightW, kgNavH);
+        buildKoupAaMediaCard(kgRightX, kgMusY, kgRightW, kgMusH);
 
         koupTickObd();
         koupUpdateWeather();
         koupUpdateTripViews();
         updateNavHud();
         showSpeed();
+        if (mode == 0 && winReady()) winSoon(220);
     }
 
-    /** Capa de mapa en vivo 100 % borde a borde (idéntico al rediseño Android Auto 2026/2027). */
-    private void buildKoupEdgeMap() {
+    /**
+     * Anfitrión ultra-liviano de Waze/Maps en vivo dentro del panel izquierdo (Android 9+).
+     * No crea LiveMapView ni descarga tiles detrás → ahorra ~50 MB de RAM y elimina el lag en radios Android.
+     */
+    private void buildKoupWazeStage(float x, float y, float w, float hh) {
+        LinearLayout host = new LinearLayout(this);
+        host.setOrientation(LinearLayout.VERTICAL);
+        host.setGravity(Gravity.CENTER);
+        host.setBackground(KoupGT.aaFloatBg(LIGHT, 24, s));
+        int p = (int) (18 * s);
+        host.setPadding(p, p, p, p);
+        place(board, host, x, y, w, hh);
+        premHeadViews.add(host);
+        mapCardView = host;
+
+        final String pkg = winPkg() != null ? winPkg() : "com.waze";
+        final boolean isMaps = "com.google.android.apps.maps".equals(pkg);
+        final String appName = isMaps ? "Google Maps" : "Waze";
+        final boolean ready = winOk();
+
+        // Insignia circular limpia de navegación
+        FrameLayout badge = new FrameLayout(this);
+        GradientDrawable bg = new GradientDrawable();
+        bg.setShape(GradientDrawable.OVAL);
+        bg.setColor(isMaps ? 0xFF1A73E8 : 0xFF0EA5E9);
+        badge.setBackground(bg);
+        ImageView ic = icon(isMaps ? "navigation" : "my_location", 26);
+        ic.setColorFilter(Color.WHITE);
+        FrameLayout.LayoutParams ilp = new FrameLayout.LayoutParams((int) (26 * s), (int) (26 * s));
+        ilp.gravity = Gravity.CENTER;
+        badge.addView(ic, ilp);
+        host.addView(badge, new LinearLayout.LayoutParams((int) (54 * s), (int) (54 * s)));
+
+        TextView title = tv(appName.toUpperCase(Locale.US) + " EN VIVO · INICIO KOUP", 14.5f, TEXT, true);
+        title.setGravity(Gravity.CENTER);
+        title.setPadding(0, (int) (12 * s), 0, (int) (4 * s));
+        host.addView(title);
+
+        TextView sub = tv(ready
+            ? (appName + " se incrusta aquí mismo junto a la foto de tu Cerato Koup 2.0 (sin mapa pesado de fondo).")
+            : ("Para ver " + appName + " aquí mismo junto a tu Cerato Koup, activa «Ventanas de forma libre» una sola vez."),
+            11.8f, KoupGT.TITANIUM, false);
+        sub.setGravity(Gravity.CENTER);
+        sub.setSingleLine(false);
+        sub.setPadding((int) (12 * s), 0, (int) (12 * s), (int) (14 * s));
+        host.addView(sub);
+
+        LinearLayout row = new LinearLayout(this);
+        row.setOrientation(LinearLayout.HORIZONTAL);
+        row.setGravity(Gravity.CENTER);
+
+        TextView bMain = tv(ready ? ("Abrir " + appName + " aquí") : ("Activar " + appName + " aquí (1 vez)"), 12f, Color.WHITE, true);
+        bMain.setGravity(Gravity.CENTER);
+        bMain.setPadding((int) (16 * s), (int) (10 * s), (int) (16 * s), (int) (10 * s));
+        bMain.setBackground(round(isMaps ? 0xFF1A73E8 : 0xFF0284C7, 16));
+        bMain.setOnClickListener(new View.OnClickListener() {
+            public void onClick(View v) {
+                if (winOk()) {
+                    winWant = true;
+                    winFails = 0;
+                    winSoon(0);
+                } else {
+                    winHelp();
+                }
+            }
+        });
+        row.addView(bMain);
+
+        TextView bFull = tv("Pantalla completa", 11.5f, TEXT, true);
+        bFull.setGravity(Gravity.CENTER);
+        bFull.setPadding((int) (14 * s), (int) (10 * s), (int) (14 * s), (int) (10 * s));
+        GradientDrawable fb = round(LIGHT ? 0x12000000 : 0xFF222836, 16);
+        fb.setStroke(Math.max(1, (int) s), LIGHT ? 0x1A000000 : 0x26FFFFFF);
+        bFull.setBackground(fb);
+        bFull.setOnClickListener(new View.OnClickListener() {
+            public void onClick(View v) { openNavPkgOrMap(pkg, appName); }
+        });
+        LinearLayout.LayoutParams flp = new LinearLayout.LayoutParams(-2, -2);
+        flp.leftMargin = (int) (8 * s);
+        row.addView(bFull, flp);
+        host.addView(row);
+
+        TextView bAlt = tv("Cambiar a mapa liviano integrado", 10.8f, KoupGT.TITANIUM, true);
+        bAlt.setPadding((int) (10 * s), (int) (12 * s), (int) (10 * s), (int) (4 * s));
+        bAlt.setOnClickListener(new View.OnClickListener() {
+            public void onClick(View v) { koupSelectMapSource("internal", false); }
+        });
+        host.addView(bAlt);
+    }
+
+    /** Mapa liviano estrictamente acotado al panel izquierdo (cero overdraw bajo la barra ni las tarjetas derechas). */
+    private void buildKoupBoundedMap(float x, float y, float w, float hh) {
         LiveMapView.speedSrc = new LiveMapView.Speed() { public float kmh() { return currentKmh(); } };
         FrameLayout mapHost = new FrameLayout(this);
-        place(board, mapHost, 0, 0, premW(), boardH);
+        mapHost.setBackground(KoupGT.aaFloatBg(LIGHT, 22, s));
+        place(board, mapHost, x, y, w, hh);
         premHeadViews.add(mapHost);
         mapCardView = mapHost;
 
-        mapHost.addView(new MapView(this, s, 0), new FrameLayout.LayoutParams(-1, -1));
+        int inset = (int) (2 * s);
+        FrameLayout inner = new FrameLayout(this);
+        FrameLayout.LayoutParams ilp = new FrameLayout.LayoutParams(-1, -1);
+        ilp.setMargins(inset, inset, inset, inset);
+        mapHost.addView(inner, ilp);
+
+        inner.addView(new MapView(this, s, 18 * s), new FrameLayout.LayoutParams(-1, -1));
         if (prefs.getBoolean("map_live", true)) {
-            liveMap = new LiveMapView(this, s, 0);
+            liveMap = new LiveMapView(this, s, 18 * s);
             liveMap.setOwnButtons(true);
             liveMap.setDragExplores(true);
             liveMap.setVisibility(View.VISIBLE);
@@ -5785,12 +5956,174 @@ public class Main extends Activity {
                     return true;
                 }
             });
-            mapHost.addView(liveMap, new FrameLayout.LayoutParams(-1, -1));
+            inner.addView(liveMap, new FrameLayout.LayoutParams(-1, -1));
         }
         seedLastLocation();
+
+        // Banner verde giro a giro (solo visible durante navegación interna)
+        float cardW = Math.min(300f, Math.max(200f, w - 64f));
+        LinearLayout hud = new LinearLayout(this);
+        hud.setOrientation(LinearLayout.HORIZONTAL);
+        hud.setGravity(Gravity.CENTER_VERTICAL);
+        GradientDrawable hudBg = round(0xFF146C3E, 18);
+        hudBg.setStroke(Math.max(1, (int) s), 0x33FFFFFF);
+        hud.setBackground(hudBg);
+        hud.setPadding((int) (12 * s), (int) (8 * s), (int) (10 * s), (int) (8 * s));
+        navTurnIc = new Nav.ManeuverView(this);
+        hud.addView(navTurnIc, new LinearLayout.LayoutParams((int) (36 * s), (int) (36 * s)));
+        LinearLayout hMid = new LinearLayout(this);
+        hMid.setOrientation(LinearLayout.VERTICAL);
+        hMid.setPadding((int) (8 * s), 0, (int) (6 * s), 0);
+        navDistTv = tv("", 17f, Color.WHITE, true);
+        navStepTv = tv("", 12f, 0xE6FFFFFF, true);
+        navStepTv.setSingleLine(false);
+        navStepTv.setMaxLines(2);
+        hMid.addView(navDistTv);
+        hMid.addView(navStepTv);
+        hud.addView(hMid, new LinearLayout.LayoutParams(0, -2, 1));
+        TextView stopNav = tv("✕", 14f, Color.WHITE, true);
+        stopNav.setGravity(Gravity.CENTER);
+        stopNav.setBackground(round(0x33000000, 14));
+        stopNav.setOnClickListener(new View.OnClickListener() { public void onClick(View v) { stopInternalNav(); } });
+        hud.addView(stopNav, new LinearLayout.LayoutParams((int) (30 * s), (int) (30 * s)));
+        hud.setOnClickListener(new View.OnClickListener() { public void onClick(View v) { openNavMenu(); } });
+        hud.setVisibility(View.GONE);
+        place(mapHost, hud, 10, 10, cardW, 68);
+        navHud = hud;
+
+        // Cápsula superior compacta de búsqueda + Waze directo + Casa
+        LinearLayout searchPill = new LinearLayout(this);
+        searchPill.setOrientation(LinearLayout.HORIZONTAL);
+        searchPill.setGravity(Gravity.CENTER_VERTICAL);
+        searchPill.setBackground(KoupGT.aaFloatBg(LIGHT, 18, s));
+        searchPill.setPadding((int) (10 * s), (int) (5 * s), (int) (8 * s), (int) (5 * s));
+
+        LinearLayout irBtn = new LinearLayout(this);
+        irBtn.setOrientation(LinearLayout.HORIZONTAL);
+        irBtn.setGravity(Gravity.CENTER_VERTICAL);
+        ImageView navIc = icon("navigation", 15);
+        navIc.setColorFilter(LIGHT ? 0xFF1A73E8 : 0xFF60A5FA);
+        irBtn.addView(navIc, new LinearLayout.LayoutParams((int) (15 * s), (int) (15 * s)));
+        mapTagTv = tv("Ir a…", 12f, TEXT, true);
+        mapTagTv.setSingleLine(true);
+        mapTagTv.setEllipsize(TextUtils.TruncateAt.END);
+        mapTagTv.setPadding((int) (6 * s), 0, (int) (6 * s), 0);
+        irBtn.addView(mapTagTv);
+        irBtn.setOnClickListener(new View.OnClickListener() {
+            public void onClick(View v) {
+                if ("internal".equals(prefs.getString("nav_app", null))) openNavSearch();
+                else openNavApp();
+            }
+        });
+        searchPill.addView(irBtn, new LinearLayout.LayoutParams(0, -2, 1));
+        addSearchMiniChip(searchPill, "Waze", new View.OnClickListener() { public void onClick(View v) { koupSelectMapSource("waze", true); } });
+        addSearchMiniChip(searchPill, "Maps", new View.OnClickListener() { public void onClick(View v) { openNavPkgOrMap("com.google.android.apps.maps", "Google Maps"); } });
+        addSearchMiniChip(searchPill, "Casa", new View.OnClickListener() { public void onClick(View v) { navigateSavedSlot("nav_home", "Casa"); } });
+        place(mapHost, searchPill, 10, 10, cardW, 40);
+        mapTagBox = searchPill;
+
+        // Cápsula compacta de zoom + / − en la esquina inferior derecha del mapa acotado
+        LinearLayout zoomPill = new LinearLayout(this);
+        zoomPill.setOrientation(LinearLayout.VERTICAL);
+        zoomPill.setGravity(Gravity.CENTER);
+        zoomPill.setBackground(KoupGT.aaFloatBg(LIGHT, 16, s));
+        zoomPill.setPadding(0, (int) (3 * s), 0, (int) (3 * s));
+        TextView zIn = tv("+", 17f, TEXT, true);
+        zIn.setGravity(Gravity.CENTER);
+        zIn.setOnClickListener(new View.OnClickListener() { public void onClick(View v) { if (liveMap != null) liveMap.zoomBy(1); } });
+        zoomPill.addView(zIn, new LinearLayout.LayoutParams(-1, 0, 1));
+        View zDiv = new View(this);
+        zDiv.setBackgroundColor(LIGHT ? 0x1A000000 : 0x24FFFFFF);
+        zoomPill.addView(zDiv, new LinearLayout.LayoutParams((int) (18 * s), Math.max(1, (int) s)));
+        TextView zOut = tv("−", 17f, TEXT, true);
+        zOut.setGravity(Gravity.CENTER);
+        zOut.setOnClickListener(new View.OnClickListener() { public void onClick(View v) { if (liveMap != null) liveMap.zoomBy(-1); } });
+        zOut.setOnLongClickListener(new View.OnLongClickListener() { public boolean onLongClick(View v) { if (liveMap != null) liveMap.follow(); return true; } });
+        zoomPill.addView(zOut, new LinearLayout.LayoutParams(-1, 0, 1));
+        place(mapHost, zoomPill, w - 46f, Math.max(58f, hh - 86f), 36f, 76f);
+
+        if (liveMap != null) liveMap.setFloating(hud, searchPill, zoomPill);
     }
 
-    /** Barra de tareas flotante izquierda fiel a Android Auto 2026/2027 (reloj, 4 iconos circulares, Gemini y 9 puntos). */
+    /** Barra inferior limpia bajo Waze/Mapa: velocidad GPS, viaje y accesos rápidos (fuera de MapWin.AIR). */
+    private void buildKoupAaBottomBar(float x, float y, float w, float hh) {
+        LinearLayout bar = new LinearLayout(this);
+        bar.setOrientation(LinearLayout.HORIZONTAL);
+        bar.setGravity(Gravity.CENTER_VERTICAL);
+        bar.setBackground(KoupGT.aaFloatBg(LIGHT, 18, s));
+        bar.setPadding((int) (12 * s), (int) (5 * s), (int) (8 * s), (int) (5 * s));
+        place(board, bar, x, y, w, hh);
+        premHeadViews.add(bar);
+
+        // Izquierda: Velocidad GPS + distancia del viaje (1 toque abre modo Viaje)
+        LinearLayout spBox = new LinearLayout(this);
+        spBox.setOrientation(LinearLayout.HORIZONTAL);
+        spBox.setGravity(Gravity.CENTER_VERTICAL);
+        speedTv = tv("0", 19f, TEXT, true);
+        spBox.addView(speedTv);
+        TextView uTv = tv(useMph() ? " mph" : " km/h", 9.6f, KoupGT.TITANIUM, true);
+        uTv.setPadding((int) (3 * s), (int) (3 * s), (int) (6 * s), 0);
+        spBox.addView(uTv);
+        gpsTv = tv("GPS", 9.6f, KoupGT.AA_MINT, true);
+        spBox.addView(gpsTv);
+        TextView sep = tv(" · ", 9.6f, MUTED, false);
+        spBox.addView(sep);
+        koupTripDistTv = tv("0.0 km", 10.2f, KoupGT.TITANIUM, true);
+        koupTripDistTv.setSingleLine(true);
+        spBox.addView(koupTripDistTv);
+        navEtaTv = tv("", 9.8f, KoupGT.AA_MINT, true);
+        navEtaTv.setPadding((int) (4 * s), 0, 0, 0);
+        spBox.addView(navEtaTv);
+        spBox.setOnClickListener(new View.OnClickListener() { public void onClick(View v) { setKoupLeftMode(2); } });
+        bar.addView(spBox, new LinearLayout.LayoutParams(0, -1, 1));
+
+        // Derecha: botones táctiles Waze / Mapa / Multi / QR / Diag / Ajustes
+        final boolean wazeOn = koupWazeSlotActive();
+        addBottomBarPill(bar, "Waze", wazeOn, 0xFF0284C7,
+            new View.OnClickListener() { public void onClick(View v) { koupSelectMapSource("waze", true); } },
+            new View.OnLongClickListener() { public boolean onLongClick(View v) { winPick(); return true; } });
+        addBottomBarPill(bar, "Mapa", !wazeOn, 0xFF28303E,
+            new View.OnClickListener() { public void onClick(View v) { koupSelectMapSource("internal", false); } }, null);
+        addBottomBarPill(bar, "Multi", false, 0,
+            new View.OnClickListener() { public void onClick(View v) { setKoupLeftMode(3); } }, null);
+        addBottomBarPill(bar, "QR", false, 0,
+            new View.OnClickListener() { public void onClick(View v) { KoupConnect.showDialog(Main.this, uiS > 0 ? uiS : s, dlg()); } }, null);
+        addBottomBarPill(bar, "Diag", false, 0,
+            new View.OnClickListener() { public void onClick(View v) { KoupDiag.showDialog(Main.this, uiS > 0 ? uiS : s, dlg()); } },
+            new View.OnLongClickListener() { public boolean onLongClick(View v) { openSettings(); return true; } });
+
+        FrameLayout gear = new FrameLayout(this);
+        GradientDrawable gb = round(LIGHT ? 0x10000000 : 0xFF1C222E, 11);
+        gb.setStroke(Math.max(1, (int) s), LIGHT ? 0x16000000 : 0x22FFFFFF);
+        gear.setBackground(gb);
+        ImageView gIc = icon("settings", 16);
+        gIc.setColorFilter(LIGHT ? 0xFF283140 : 0xFFDCE3EE);
+        FrameLayout.LayoutParams glp = new FrameLayout.LayoutParams((int) (16 * s), (int) (16 * s));
+        glp.gravity = Gravity.CENTER;
+        gear.addView(gIc, glp);
+        gear.setOnClickListener(new View.OnClickListener() { public void onClick(View v) { openSettings(); } });
+        LinearLayout.LayoutParams gblp = new LinearLayout.LayoutParams((int) (32 * s), (int) (30 * s));
+        gblp.leftMargin = (int) (5 * s);
+        bar.addView(gear, gblp);
+    }
+
+    private void addBottomBarPill(LinearLayout row, String txt, boolean active, int activeCol,
+                                  View.OnClickListener click, View.OnLongClickListener longClick) {
+        TextView t = tv(txt, 10f, active ? Color.WHITE : TEXT, true);
+        t.setGravity(Gravity.CENTER);
+        t.setPadding((int) (9 * s), (int) (5 * s), (int) (9 * s), (int) (5 * s));
+        int bgCol = active ? activeCol : (LIGHT ? 0x10000000 : 0xFF1C222E);
+        GradientDrawable bg = round(bgCol, 11);
+        if (!active) bg.setStroke(Math.max(1, (int) s), LIGHT ? 0x16000000 : 0x22FFFFFF);
+        t.setBackground(bg);
+        t.setOnClickListener(click);
+        if (longClick != null) t.setOnLongClickListener(longClick);
+        LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(-2, (int) (30 * s));
+        lp.leftMargin = (int) (5 * s);
+        row.addView(t, lp);
+    }
+
+    /** Barra de tareas lateral izquierda fiel a Android Auto 2026/2027 (reloj, Waze, Música, Koup, CarPlay, Gemini y 9 puntos). */
     private View buildKoupAaTaskbar(final int mode) {
         LinearLayout rail = new LinearLayout(this);
         rail.setOrientation(vertical ? LinearLayout.HORIZONTAL : LinearLayout.VERTICAL);
@@ -5816,7 +6149,6 @@ public class Main extends Activity {
         gpsDot.setBackground(round(MUTED, 4));
 
         if (!vertical) {
-            // Bloque superior: Hora + temperatura + punto GPS (1 toque alterna Modo Claro / Oscuro como Android Auto 18.3)
             LinearLayout topStatus = new LinearLayout(this);
             topStatus.setOrientation(LinearLayout.VERTICAL);
             topStatus.setGravity(Gravity.CENTER);
@@ -5837,22 +6169,23 @@ public class Main extends Activity {
                 public void onClick(View v) { toggleKoupLightDark(); }
             });
             topStatus.setOnLongClickListener(new View.OnLongClickListener() {
-                public boolean onLongClick(View v) { showWeatherDetail(); return true; }
+                public boolean onLongClick(View v) { openSettings(); return true; }
             });
             rail.addView(topStatus, new LinearLayout.LayoutParams(-1, -2));
         }
 
-        // Centro: 4 iconos circulares limpios estilo Android Auto (Maps, Música, Mi Koup, CarPlay) sin textos pequeños
-        addAaRailBadge(rail, "navigation", mode == 0 ? 0xFF1A73E8 : (LIGHT ? 0x16000000 : 0xFF1E2430),
+        // 4 iconos circulares limpios estilo Android Auto (Waze/Mapa, Música, Mi Koup, CarPlay/ZLink)
+        addAaRailBadge(rail, "navigation", mode == 0 ? 0xFF0284C7 : (LIGHT ? 0x16000000 : 0xFF1E2430),
             mode == 0 ? Color.WHITE : (LIGHT ? 0xFF1F2937 : 0xFFE5EAF2), mode == 0,
             new View.OnClickListener() {
                 public void onClick(View v) {
                     if (koupLeftMode() != 0) setKoupLeftMode(0);
-                    else openNavPkgOrMap("com.google.android.apps.maps", "Google Maps");
+                    else if (winReady() && !winShown) { winWant = true; winFails = 0; winSoon(0); }
+                    else openNavPkgOrMap("com.waze", "Waze");
                 }
             },
             new View.OnLongClickListener() {
-                public boolean onLongClick(View v) { pickFor("nav_app", "Navegación"); return true; }
+                public boolean onLongClick(View v) { winPick(); return true; }
             });
 
         addAaRailBadge(rail, "music_note", 0xFF147A58, Color.WHITE, false,
@@ -5868,7 +6201,6 @@ public class Main extends Activity {
             new View.OnClickListener() { public void onClick(View v) { openCarPlay(); } },
             new View.OnLongClickListener() { public boolean onLongClick(View v) { openMercedesCam(); return true; } });
 
-        // Separador flexible para empujar Gemini y el lanzador 9-puntos al pie exacto de Android Auto
         if (!vertical) rail.addView(new View(this), new LinearLayout.LayoutParams(-1, 0, 0.45f));
 
         // Pie icónico Android Auto: ✦ Gemini + ⊞ 9 puntos (Apps / Multiventana ⇄ Dashboard)
@@ -5928,176 +6260,6 @@ public class Main extends Activity {
         rail.addView(wrap, lp);
     }
 
-    /** Elementos flotantes sobre el mapa borde a borde (tira rápida, zoom +/−, banner verde giro a giro, velocidad/viaje). */
-    private View[] buildKoupAaMapOverlays() {
-        float xStrip = vertical ? 10f : (10f + kgRailW + 8f);
-        float stripW = 38f;
-        float xMain = vertical ? 56f : (xStrip + stripW + 8f);
-        float availW = Math.max(200f, (vertical ? (premW() - 10f) : (kgRightX - 10f)) - xMain);
-        float cardW = Math.min(316f, availW);
-
-        // 1) Tira vertical mini (Ajustes / Cámara / YouTube) arriba a la izquierda junto al taskbar
-        LinearLayout topStrip = new LinearLayout(this);
-        topStrip.setOrientation(LinearLayout.VERTICAL);
-        topStrip.setGravity(Gravity.CENTER);
-        topStrip.setBackground(KoupGT.aaFloatBg(LIGHT, 19, s));
-        topStrip.setPadding(0, (int) (5 * s), 0, (int) (5 * s));
-        addMiniMapIcon(topStrip, "settings",
-            new View.OnClickListener() { public void onClick(View v) { openSettings(); } },
-            new View.OnLongClickListener() { public boolean onLongClick(View v) { KoupDiag.showDialog(Main.this, uiS > 0 ? uiS : s, dlg()); return true; } });
-        addMiniMapIcon(topStrip, "photo_camera",
-            new View.OnClickListener() { public void onClick(View v) { openMercedesCam(); } },
-            new View.OnLongClickListener() { public boolean onLongClick(View v) { openFactoryCamWithGuides(); return true; } });
-        addMiniMapIcon(topStrip, "play_arrow",
-            new View.OnClickListener() { public void onClick(View v) { openYouTube(); } },
-            new View.OnLongClickListener() { public boolean onLongClick(View v) { pickFor("youtube", "YouTube / Video"); return true; } });
-        place(board, topStrip, xStrip, 10, stripW, 122);
-        premHeadViews.add(topStrip);
-
-        // 2) Cápsula vertical de zoom (+ / − / centrar) abajo junto al taskbar (exactamente como la foto de Xataka)
-        LinearLayout zoomPill = new LinearLayout(this);
-        zoomPill.setOrientation(LinearLayout.VERTICAL);
-        zoomPill.setGravity(Gravity.CENTER);
-        zoomPill.setBackground(KoupGT.aaFloatBg(LIGHT, 19, s));
-        zoomPill.setPadding(0, (int) (4 * s), 0, (int) (4 * s));
-        TextView zIn = tv("+", 18f, TEXT, true);
-        zIn.setGravity(Gravity.CENTER);
-        zIn.setOnClickListener(new View.OnClickListener() { public void onClick(View v) { if (liveMap != null) liveMap.zoomBy(1); } });
-        zoomPill.addView(zIn, new LinearLayout.LayoutParams(-1, 0, 1));
-        View zDiv = new View(this);
-        zDiv.setBackgroundColor(LIGHT ? 0x1A000000 : 0x24FFFFFF);
-        zoomPill.addView(zDiv, new LinearLayout.LayoutParams((int) (20 * s), Math.max(1, (int) s)));
-        TextView zOut = tv("−", 18f, TEXT, true);
-        zOut.setGravity(Gravity.CENTER);
-        zOut.setOnClickListener(new View.OnClickListener() { public void onClick(View v) { if (liveMap != null) liveMap.zoomBy(-1); } });
-        zOut.setOnLongClickListener(new View.OnLongClickListener() { public boolean onLongClick(View v) { if (liveMap != null) liveMap.follow(); return true; } });
-        zoomPill.addView(zOut, new LinearLayout.LayoutParams(-1, 0, 1));
-        float zBottomY = vertical ? (kgHeroY + kgHeroH - 86f) : (boardH - 10f - 82f);
-        place(board, zoomPill, xStrip, zBottomY, stripW, 82);
-        premHeadViews.add(zoomPill);
-
-        // 3) Banner verde auténtico de Google Maps giro a giro (se muestra automáticamente al navegar)
-        LinearLayout hud = new LinearLayout(this);
-        hud.setOrientation(LinearLayout.HORIZONTAL);
-        hud.setGravity(Gravity.CENTER_VERTICAL);
-        GradientDrawable hudBg = round(0xF2146C3E, 20);
-        hudBg.setStroke(Math.max(1, (int) s), 0x33FFFFFF);
-        hud.setBackground(hudBg);
-        hud.setPadding((int) (12 * s), (int) (10 * s), (int) (10 * s), (int) (10 * s));
-        navTurnIc = new Nav.ManeuverView(this);
-        hud.addView(navTurnIc, new LinearLayout.LayoutParams((int) (40 * s), (int) (40 * s)));
-        LinearLayout hMid = new LinearLayout(this);
-        hMid.setOrientation(LinearLayout.VERTICAL);
-        hMid.setPadding((int) (10 * s), 0, (int) (6 * s), 0);
-        navDistTv = tv("", 18.5f, Color.WHITE, true);
-        navStepTv = tv("", 12.5f, 0xE6FFFFFF, true);
-        navStepTv.setSingleLine(false);
-        navStepTv.setMaxLines(2);
-        hMid.addView(navDistTv);
-        hMid.addView(navStepTv);
-        hud.addView(hMid, new LinearLayout.LayoutParams(0, -2, 1));
-        TextView stopNav = tv("✕", 14f, Color.WHITE, true);
-        stopNav.setGravity(Gravity.CENTER);
-        stopNav.setBackground(round(0x33000000, 14));
-        stopNav.setOnClickListener(new View.OnClickListener() { public void onClick(View v) { stopInternalNav(); } });
-        hud.addView(stopNav, new LinearLayout.LayoutParams((int) (32 * s), (int) (32 * s)));
-        hud.setOnClickListener(new View.OnClickListener() { public void onClick(View v) { openNavMenu(); } });
-        hud.setVisibility(View.GONE);
-        place(board, hud, xMain, 10, cardW, 74);
-        premHeadViews.add(hud);
-        navHud = hud;
-
-        // 4) Cápsula flotante de búsqueda / destinos (cuando no hay ruta activa)
-        LinearLayout searchPill = new LinearLayout(this);
-        searchPill.setOrientation(LinearLayout.HORIZONTAL);
-        searchPill.setGravity(Gravity.CENTER_VERTICAL);
-        searchPill.setBackground(KoupGT.aaFloatBg(LIGHT, 22, s));
-        searchPill.setPadding((int) (10 * s), (int) (6 * s), (int) (8 * s), (int) (6 * s));
-
-        LinearLayout irBtn = new LinearLayout(this);
-        irBtn.setOrientation(LinearLayout.HORIZONTAL);
-        irBtn.setGravity(Gravity.CENTER_VERTICAL);
-        ImageView navIc = icon("navigation", 16);
-        navIc.setColorFilter(LIGHT ? 0xFF1A73E8 : 0xFF60A5FA);
-        irBtn.addView(navIc, new LinearLayout.LayoutParams((int) (16 * s), (int) (16 * s)));
-        mapTagTv = tv("Ir a…", 12.5f, TEXT, true);
-        mapTagTv.setSingleLine(true);
-        mapTagTv.setEllipsize(TextUtils.TruncateAt.END);
-        mapTagTv.setPadding((int) (6 * s), 0, (int) (6 * s), 0);
-        irBtn.addView(mapTagTv);
-        irBtn.setOnClickListener(new View.OnClickListener() {
-            public void onClick(View v) {
-                if ("internal".equals(prefs.getString("nav_app", null))) openNavSearch();
-                else openNavApp();
-            }
-        });
-        searchPill.addView(irBtn, new LinearLayout.LayoutParams(0, -2, 1));
-
-        addSearchMiniChip(searchPill, "Maps", new View.OnClickListener() { public void onClick(View v) { openNavPkgOrMap("com.google.android.apps.maps", "Google Maps"); } });
-        addSearchMiniChip(searchPill, "Waze", new View.OnClickListener() { public void onClick(View v) { openNavPkgOrMap("com.waze", "Waze"); } });
-        addSearchMiniChip(searchPill, "Casa", new View.OnClickListener() { public void onClick(View v) { navigateSavedSlot("nav_home", "Casa"); } });
-
-        place(board, searchPill, xMain, 10, cardW, 44);
-        premHeadViews.add(searchPill);
-        mapTagBox = searchPill;
-
-        // 5) Cápsula flotante inferior izquierda (Velocidad en vivo + Viaje/ETA + accesos rápidos como la foto de Xataka)
-        LinearLayout botCard = new LinearLayout(this);
-        botCard.setOrientation(LinearLayout.VERTICAL);
-        botCard.setBackground(KoupGT.aaFloatBg(LIGHT, 20, s));
-        botCard.setPadding((int) (12 * s), (int) (8 * s), (int) (12 * s), (int) (8 * s));
-
-        LinearLayout spRow = new LinearLayout(this);
-        spRow.setOrientation(LinearLayout.HORIZONTAL);
-        spRow.setGravity(Gravity.CENTER_VERTICAL);
-        speedTv = tv("0", 21.5f, TEXT, true);
-        spRow.addView(speedTv);
-        TextView uTv = tv(useMph() ? " mph" : " km/h", 10.5f, KoupGT.TITANIUM, true);
-        uTv.setPadding((int) (3 * s), (int) (4 * s), (int) (8 * s), 0);
-        spRow.addView(uTv);
-        gpsTv = tv("GPS", 10.5f, KoupGT.AA_MINT, true);
-        spRow.addView(gpsTv);
-        TextView sep = tv(" · ", 10.5f, MUTED, false);
-        spRow.addView(sep);
-        koupTripDistTv = tv("0.0 km", 11f, KoupGT.TITANIUM, true);
-        koupTripDistTv.setSingleLine(true);
-        spRow.addView(koupTripDistTv, new LinearLayout.LayoutParams(0, -2, 1));
-        navEtaTv = tv("", 10.5f, KoupGT.AA_MINT, true);
-        spRow.addView(navEtaTv);
-        spRow.setOnClickListener(new View.OnClickListener() { public void onClick(View v) { setKoupLeftMode(2); } });
-        botCard.addView(spRow, new LinearLayout.LayoutParams(-1, -2));
-
-        LinearLayout qRow = new LinearLayout(this);
-        qRow.setOrientation(LinearLayout.HORIZONTAL);
-        qRow.setGravity(Gravity.CENTER_VERTICAL);
-        LinearLayout.LayoutParams qlp = new LinearLayout.LayoutParams(-1, -2);
-        qlp.topMargin = (int) (6 * s);
-        addBottomMiniBtn(qRow, "Koup", false, new View.OnClickListener() { public void onClick(View v) { setKoupLeftMode(1); } });
-        addBottomMiniBtn(qRow, "Multi", true, new View.OnClickListener() { public void onClick(View v) { setKoupLeftMode(3); } });
-        addBottomMiniBtn(qRow, "QR", true, new View.OnClickListener() { public void onClick(View v) { KoupConnect.showDialog(Main.this, uiS > 0 ? uiS : s, dlg()); } });
-        addBottomMiniBtn(qRow, "Diag", true, new View.OnClickListener() { public void onClick(View v) { KoupDiag.showDialog(Main.this, uiS > 0 ? uiS : s, dlg()); } });
-        botCard.addView(qRow, qlp);
-
-        float botH = 82f;
-        float botY = vertical ? (kgHeroY + kgHeroH - botH - 4f) : (boardH - 10f - botH);
-        place(board, botCard, xMain, botY, cardW, botH);
-        premHeadViews.add(botCard);
-
-        return new View[]{topStrip, zoomPill, botCard};
-    }
-
-    private void addMiniMapIcon(LinearLayout strip, String iconName, View.OnClickListener click, View.OnLongClickListener longClick) {
-        FrameLayout b = new FrameLayout(this);
-        ImageView ic = icon(iconName, 17);
-        ic.setColorFilter(LIGHT ? 0xFF283140 : 0xFFDCE3EE);
-        FrameLayout.LayoutParams ilp = new FrameLayout.LayoutParams((int) (17 * s), (int) (17 * s));
-        ilp.gravity = Gravity.CENTER;
-        b.addView(ic, ilp);
-        b.setOnClickListener(click);
-        if (longClick != null) b.setOnLongClickListener(longClick);
-        strip.addView(b, new LinearLayout.LayoutParams(-1, 0, 1));
-    }
-
     private void addSearchMiniChip(LinearLayout row, String txt, View.OnClickListener click) {
         TextView t = tv(txt, 10.2f, TEXT, true);
         t.setGravity(Gravity.CENTER);
@@ -6108,19 +6270,6 @@ public class Main extends Activity {
         t.setOnClickListener(click);
         LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(-2, -2);
         lp.leftMargin = (int) (4 * s);
-        row.addView(t, lp);
-    }
-
-    private void addBottomMiniBtn(LinearLayout row, String txt, boolean leftMargin, View.OnClickListener click) {
-        TextView t = tv(txt, 10.2f, TEXT, true);
-        t.setGravity(Gravity.CENTER);
-        t.setPadding((int) (6 * s), (int) (5 * s), (int) (6 * s), (int) (5 * s));
-        GradientDrawable bg = round(LIGHT ? 0x10000000 : 0xFF1C222E, 11);
-        bg.setStroke(Math.max(1, (int) s), LIGHT ? 0x16000000 : 0x22FFFFFF);
-        t.setBackground(bg);
-        t.setOnClickListener(click);
-        LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(0, -2, 1);
-        if (leftMargin) lp.leftMargin = (int) (6 * s);
         row.addView(t, lp);
     }
 
@@ -6357,12 +6506,16 @@ public class Main extends Activity {
         row.addView(c, lp);
     }
 
-    /** Sincroniza el tinte Material 3 Expressive y la barra ondulada de la tarjeta de música. */
+    /** Sincroniza el tinte Material 3 Expressive (cacheado por carátula) y la barra ondulada sin bucles de redibujo. */
     private void koupSyncMediaExpressive(boolean playing, float frac) {
         if (koupMediaBg != null) {
-            int seed = KoupGT.extractMediaSeed(curArt != null ? curArt : coverArt);
-            koupMediaBg.setSeed(seed);
-            int accent = KoupGT.mediaPillAccent(seed, LIGHT);
+            Bitmap art = curArt != null ? curArt : coverArt;
+            if (art != koupLastArtRef) {
+                koupLastArtRef = art;
+                koupLastSeed = KoupGT.extractMediaSeed(art);
+            }
+            koupMediaBg.setSeed(koupLastSeed);
+            int accent = KoupGT.mediaPillAccent(koupLastSeed, LIGHT);
             if (koupPlayPillBg != null) koupPlayPillBg.setColor(accent);
             if (koupWavyBar != null) koupWavyBar.setAccent(accent);
         }
@@ -8576,6 +8729,12 @@ public class Main extends Activity {
 
     /** La app elegida para el mapa del inicio, o null (el mapa de StradaOS). */
     private String winPkg() {
+        if (premium && Prem.koup()) {
+            String src = koupMapSource();
+            if ("internal".equals(src)) return null;
+            if ("waze".equals(src) && installed("com.waze")) return "com.waze";
+            if ("maps".equals(src) && installed("com.google.android.apps.maps")) return "com.google.android.apps.maps";
+        }
         String p = prefs.getString("map_home", "");
         return p.length() > 0 && installed(p) ? p : null;
     }
@@ -8586,7 +8745,7 @@ public class Main extends Activity {
     }
 
     private boolean winReady() {
-        if (!(premium && Prem.cristal())) return false;
+        if (!(premium && (Prem.cristal() || (Prem.koup() && koupLeftMode() == 0)))) return false;
         if (winPkg() == null || !winOk() || board == null || root == null || !prefs.getBoolean("setup_done", false)) return false;
         if (getPackageName().endsWith(".debug") && prefs.getInt("sim_screen", 0) > 0) return false;
         return !(SDK >= 24 && isInMultiWindowMode());
@@ -8941,7 +9100,7 @@ public class Main extends Activity {
         if (!on && !prefs.getBoolean("map_win_failed", false) || !winStarted || isFinishing()) return;
         if (winBusy() || hlTray != null) { h.postDelayed(this, 2000); return; }
         prefs.edit().remove("map_win_failed").remove("map_win_tip").apply();
-        final boolean cr = premium && Prem.cristal();
+        final boolean cr = premium && (Prem.cristal() || Prem.koup());
         if (!cr && !haloOn()) return;
         TB b = new TB(Main.this, dlg())
             .setTitle("La app no se abrió en una ventana");
@@ -9006,7 +9165,7 @@ public class Main extends Activity {
         if (welcome != null) delay = Math.max(delay, welcome.remaining() + 500);
         if (prefs.getString("boot_app", "").length() > 0 && SystemClock.elapsedRealtime() < 5 * 60000L) delay = Math.max(delay, 8000);
         h.postDelayed(new Runnable() { public void run() {
-            if (isFinishing() || !(premium && Prem.cristal())) return;
+            if (isFinishing() || !(premium && (Prem.cristal() || (Prem.koup() && koupLeftMode() == 0)))) return;
             winWant = true;
             winFails = 0;
             winSoon(0);
@@ -9017,6 +9176,12 @@ public class Main extends Activity {
 
     /** El lugar de la ventana en unidades del lienzo: lo que el panel y la barra de apps dejan libre. */
     private android.graphics.RectF winArea() {
+        if (premium && Prem.koup()) {
+            if (vertical) return new android.graphics.RectF(0, 0, premW(), Math.max(180f, kgHeroY + kgHeroH - 54f));
+            // Espacio libre entre la barra lateral izquierda y la columna derecha (Cerato Koup + Música),
+            // encima de la barra inferior de velocidad/botones (winHole agrega MapWin.AIR automáticamente).
+            return new android.graphics.RectF(10f + kgRailW, 0f, kgRightX, Math.max(200f, boardH - 56f));
+        }
         float[] p = crPlaces(crRight(), crHid);
         if (vertical) return new android.graphics.RectF(0, 0, premW(), (crHid ? p[4] : p[1]) - CR_M);
         boolean rt = crRight();
@@ -9085,7 +9250,7 @@ public class Main extends Activity {
     private static final int WIN_B = 44;
 
     private void winBtnLook(boolean ready, boolean on) {
-        if (!ready) {
+        if (!ready || (premium && Prem.koup())) {
             if (winBtn != null && winBtn.getParent() instanceof ViewGroup) ((ViewGroup) winBtn.getParent()).removeView(winBtn);
             winBtn = null;
             return;
@@ -9330,7 +9495,12 @@ public class Main extends Activity {
     private void winSet(String pkg) {
         if (winShown) winCover();
         winWant = false;
-        prefs.edit().putString("map_home", pkg).apply();
+        SharedPreferences.Editor ed = prefs.edit().putString("map_home", pkg);
+        if (pkg == null || pkg.length() == 0) ed.putString("koup_map_src", "internal");
+        else if ("com.waze".equals(pkg)) ed.putString("koup_map_src", "waze");
+        else if ("com.google.android.apps.maps".equals(pkg)) ed.putString("koup_map_src", "maps");
+        else ed.putString("koup_map_src", "custom");
+        ed.apply();
         winLast = null;
         winFails = 0;
         if (pkg.length() > 0 && !winOk()) { winHelp(); if (settingsView != null) showSettings(settingsCat); return; }
@@ -9371,9 +9541,9 @@ public class Main extends Activity {
         } });
     }
 
-    /** Ajustes → Mapa y clima (solo con el tema Cristal). */
+    /** Ajustes → Mapa y clima (Cristal y Koup GT). */
     private void winSettings(LinearLayout body) {
-        if (!(premium && Prem.cristal())) return;
+        if (!(premium && (Prem.cristal() || Prem.koup()))) return;
         LinearLayout c = section(body, "Mapa del inicio");
         String p = winPkg();
         row(c, "Qué mapa se ve", "El de StradaOS o una app como Waze o Google Maps, que se abre sola al encender", p == null ? I18n.t("Mapa de StradaOS") : winLabel(),
@@ -10739,7 +10909,7 @@ public class Main extends Activity {
      * abierto se espera a que lo cierren. Sin otra app en el mapa, y en los demás temas, todo sigue como siempre.
      */
     private boolean crBarOnly(int w, int hh) {
-        if (crOldDrawer || !premium || !Prem.cristal() || drawer == null || winPkg() == null || w != builtW || builtH <= 0) return false;
+        if (crOldDrawer || !premium || !(Prem.cristal() || Prem.koup()) || drawer == null || winPkg() == null || w != builtW || builtH <= 0) return false;
         if (Math.abs(hh - builtH) > 40 * getResources().getDisplayMetrics().density) return false;
         android.util.Log.i("StradaVentana", "cajón abierto: el inicio se arma después");
         h.removeCallbacks(crFit);
@@ -21677,7 +21847,7 @@ public class Main extends Activity {
         LinearLayout ma = section(body, "App de música");
         row(ma, "App de música preferida", "Se abre al tocar el reproductor del inicio", autoLabel("music_app", MUSIC_PKGS, "Toca para elegir"),
             new Runnable() { public void run() { pickFor("music_app", "Música"); } });
-        toggle(ma, "Anti-corte de música (Tidal / Spotify)", "Mantiene Wi-Fi activo, protege RAM y reanuda si se corta sola tras 5 min", AudioGuard.isEnabled(this),
+        toggle(ma, "Anti-corte de música (solo apps en la radio)", "Opcional: mantiene Wi-Fi y RAM para Tidal en la radio (dejar OFF si usas ZLink / Radio FM)", AudioGuard.isEnabled(this),
             new IntCb() { public void on(int i) { AudioGuard.setEnabled(Main.this, i == 1); showSettings(settingsCat); } });
         row(ma, "Evitar que Android cierre Tidal", "Abre Batería de Tidal para dejarla en «Sin restricciones»", "Configurar",
             new Runnable() { public void run() { AudioGuard.openTidalBatterySettings(Main.this); } });

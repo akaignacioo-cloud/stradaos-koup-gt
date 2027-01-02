@@ -250,7 +250,7 @@ final class KoupTaller {
 
         AlertDialog d = new AlertDialog.Builder(ctx, dlgTheme).setView(root).create();
         ref[0] = d;
-        d.setOnDismissListener(new android.content.DialogInterface.OnDismissListener() {
+        Dlg.track(d, new android.content.DialogInterface.OnDismissListener() {
             public void onDismiss(android.content.DialogInterface di) { liveH.removeCallbacks(liveTick); }
         });
         d.show();

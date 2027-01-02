@@ -12,7 +12,6 @@ import android.content.pm.ResolveInfo;
 import android.graphics.Typeface;
 import android.graphics.drawable.GradientDrawable;
 import android.hardware.Camera;
-import android.media.audiofx.Equalizer;
 import android.os.Build;
 import android.util.DisplayMetrics;
 import android.util.TypedValue;
@@ -137,10 +136,28 @@ final class KoupDiag {
     }
 
     /** Genera un informe técnico conciso y 100 % verificable del hardware real de la radio. */
+    private static String realAndroidLabel(int sdk) {
+        if (sdk >= 35) return "Android 15+";
+        if (sdk == 34) return "Android 14";
+        if (sdk == 33) return "Android 13";
+        if (sdk == 32) return "Android 12L";
+        if (sdk == 31) return "Android 12";
+        if (sdk == 30) return "Android 11";
+        if (sdk == 29) return "Android 10";
+        if (sdk == 28) return "Android 9";
+        if (sdk == 27) return "Android 8.1";
+        if (sdk == 26) return "Android 8.0";
+        if (sdk == 25) return "Android 7.1";
+        if (sdk == 24) return "Android 7.0";
+        if (sdk == 23) return "Android 6.0";
+        return "Android API " + sdk;
+    }
+
     static String buildReport(Context c) {
         StringBuilder sb = new StringBuilder();
-        sb.append("=== DIAGNÓSTICO RADIO KOUP GT v2.65 ===\n");
-        sb.append("Android real: ").append(Build.VERSION.RELEASE)
+        sb.append("=== DIAGNÓSTICO RADIO KOUP GT v2.66 ===\n");
+        sb.append("Android reportado: ").append(Build.VERSION.RELEASE)
+          .append(" · REAL: ").append(realAndroidLabel(Build.VERSION.SDK_INT))
           .append(" (API ").append(Build.VERSION.SDK_INT).append(")\n");
         sb.append("Equipo: ").append(Build.MANUFACTURER).append(" · ").append(Build.MODEL).append("\n");
         sb.append("Placa/Chip: ").append(Build.BOARD).append(" / ").append(Build.HARDWARE)
@@ -169,10 +186,25 @@ final class KoupDiag {
         boolean fyt = Fyt.detect(c);
         sb.append("Plataforma FYT (com.syu.ms): ").append(fyt ? ("SÍ (" + Fyt.platform() + ")") : "NO").append("\n");
 
-        // Multiventana
-        sb.append("Multiventana libre: ").append(MapWin.possible()
+        // Multiventana / Waze en inicio
+        sb.append("Ventanas libres (Waze en inicio): ").append(MapWin.possible()
             ? (KoupMulti.canFreeform(c) ? "LISTA" : "Disponible (falta activar en Opc. desarrollador)")
-            : "No disponible (Android < 9)").append("\n");
+            : "No disponible (Android real < 9)").append("\n");
+
+        // Apps clave: Waze, ZLink/CarPlay y Radio FM
+        sb.append("\n--- WAZE / ZLINK / RADIO FM ---\n");
+        boolean hasWaze = KoupSuite.findInstalled(c, new String[]{"com.waze"}) != null;
+        boolean hasMaps = KoupSuite.findInstalled(c, new String[]{"com.google.android.apps.maps"}) != null;
+        sb.append("Waze: ").append(hasWaze ? "INSTALADO ✓" : "No instalado")
+          .append(" · Maps: ").append(hasMaps ? "INSTALADO ✓" : "No instalado").append("\n");
+        List<String> zlinks = scanMatchingPkgs(c, new String[]{"zlink", "tlink", "carlink", "carletter", "autokit", "suding", "zjinnova", "plink"});
+        sb.append("ZLink/CarPlay (").append(zlinks.size()).append("): ");
+        appendLimited(sb, zlinks, 6);
+        sb.append("\n");
+        List<String> radios = scanMatchingPkgs(c, new String[]{"syu.radio", "tw.radio", "ts.radio", "fmradio", "car.radio", "radio"});
+        sb.append("Radio FM OEM (").append(radios.size()).append("): ");
+        appendLimited(sb, radios, 6);
+        sb.append("\n");
 
         // Cámaras expuestas a Android
         sb.append("\n--- CÁMARA Y REVERSA ---\n");
@@ -184,22 +216,15 @@ final class KoupDiag {
         }
         List<String> oemCams = scanMatchingPkgs(c, new String[]{"syu", "backcar", "avin", "revers", "ts.mainui", "qf.", "tw.", "xyauto", "microntek", "jancar", "forfan", "hct."});
         sb.append("Paquetes OEM sistema/cámara (").append(oemCams.size()).append("): ");
-        appendLimited(sb, oemCams, 14);
+        appendLimited(sb, oemCams, 12);
         sb.append("\n");
 
-        // Audio DSP / EQ
+        // Audio DSP / EQ (sin abrir sesión 0 para no tocar ZLink ni Radio FM)
         sb.append("\n--- AUDIO Y DSP ---\n");
         String oemEq = findOemEqPackage(c);
         sb.append("App EQ/DSP de fábrica (MCU): ").append(oemEq != null ? oemEq : "No detectada automáticamente").append("\n");
-        boolean swEqOk = false;
-        short bands = 0;
-        try {
-            Equalizer teq = new Equalizer(0, 0);
-            bands = teq.getNumberOfBands();
-            swEqOk = bands > 0;
-            teq.release();
-        } catch (Throwable ignored) { }
-        sb.append("Android Equalizer sesión 0: ").append(swEqOk ? ("OK (" + bands + " bandas)") : "Bloqueado por la radio").append("\n");
+        sb.append("Koup EQ software: ").append(KoupSuite.dspShortLabel(c))
+          .append(" · AudioGuard: ").append(AudioGuard.isEnabled(c) ? "ON" : "OFF (seguro ZLink/FM)").append("\n");
         String jdsp = KoupSuite.findInstalled(c, KoupSuite.PKGS_DSP);
         sb.append("RootlessJamesDSP: ").append(jdsp != null ? ("Instalado (" + jdsp + ")") : "No instalado").append("\n");
 
@@ -302,6 +327,7 @@ final class KoupDiag {
 
         AlertDialog d = new AlertDialog.Builder(ctx, dlgTheme).setView(root).create();
         ref[0] = d;
+        Dlg.track(d);
         d.show();
     }
 
